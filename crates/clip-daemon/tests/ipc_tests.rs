@@ -119,12 +119,99 @@ fn list_and_activate_carry_only_ids_and_summaries() {
         Err(IpcError::InvalidJson(_))
     ));
 
+    // Fixar e remover também agem por ID.
+    for (op, wire) in [(Op::Pin, "pin"), (Op::Delete, "delete")] {
+        let req = Request {
+            v: 1,
+            id: 16,
+            op,
+            item: Some(3),
+        };
+        assert_eq!(
+            encode(&req),
+            format!(r#"{{"v":1,"id":16,"op":"{wire}","item":3}}"#)
+        );
+        assert_eq!(decode_line(&encode(&req)).unwrap(), req);
+        assert!(matches!(
+            decode_line(&format!(r#"{{"v":1,"id":17,"op":"{wire}"}}"#)),
+            Err(IpcError::InvalidJson(_))
+        ));
+    }
+
     // A resposta de `list` traz resumos, nunca conteúdo integral.
     let line = r#"{"v":1,"id":11,"ok":true,"items":[{"id":1,"content_type":"text","preview":"a","width":null,"height":null,"is_pinned":false,"created_at":1,"last_used_at":1,"use_seq":1,"available":true}]}"#;
     let response = serde_json::from_str::<Response>(line).unwrap();
     let items = response.items.unwrap();
     assert_eq!(items.len(), 1);
     assert_eq!(items[0].preview, "a");
+}
+
+#[test]
+fn oversized_response_is_answered_with_a_valid_error_line() {
+    let dir = std::env::temp_dir().join(format!(
+        "clipsticker-ipc-over-{}-{}",
+        uid(),
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("clipsticker");
+    let listener = UnixListener::bind(&path).unwrap();
+
+    // Um handler que produz resposta grande não pode fechar o socket em silêncio:
+    // o cliente precisa de um JSON válido explicando a falha.
+    let big = (0..200i64)
+        .map(|i| clip_core::types::ItemSummary {
+            id: i,
+            content_type: clip_core::types::ContentType::Text,
+            preview: "x".repeat(200),
+            image_path: None,
+            width: None,
+            height: None,
+            is_pinned: false,
+            created_at: 1,
+            last_used_at: 1,
+            use_seq: i,
+            available: true,
+        })
+        .collect();
+    let server = thread::spawn(move || {
+        serve_once(&listener, uid(), |req| Response {
+            v: 1,
+            id: req.id,
+            ok: true,
+            state: None,
+            status: None,
+            items: Some(big),
+            error: None,
+        })
+    });
+    let mut stream = UnixStream::connect(&path).unwrap();
+    use std::io::Write;
+    writeln!(
+        stream,
+        "{}",
+        encode(&Request {
+            v: 1,
+            id: 21,
+            op: Op::List,
+            item: None,
+        })
+    )
+    .unwrap();
+    let mut line = String::new();
+    BufReader::new(&stream).read_line(&mut line).unwrap();
+    assert!(
+        !line.trim().is_empty(),
+        "resposta acima de 4 KiB não pode fechar o socket sem explicar"
+    );
+    let decoded: Response = serde_json::from_str(line.trim()).expect("linha JSON válida");
+    assert_eq!(decoded.id, 21);
+    assert!(!decoded.ok, "resposta truncada não é sucesso");
+    assert!(decoded.items.is_none());
+    assert!(decoded.error.is_some());
+    let _ = server.join();
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -199,9 +286,19 @@ fn serve_once_enforces_peer_uid_and_answers_request() {
         },
     )
     .unwrap_err();
+    // O servidor rejeita pelo uid e fecha sem ler: o cliente pode ver o par
+    // fechado (ConnectionReset) ou ter escrito num socket já encerrado (BrokenPipe).
+    // Ambos provam que o par não autorizado não recebe resposta.
     assert!(
         matches!(err, IpcError::PeerUidMismatch)
-            || matches!(&err, IpcError::Io(e) if e.kind() == std::io::ErrorKind::ConnectionReset),
+            || matches!(
+                &err,
+                IpcError::Io(e)
+                    if matches!(
+                        e.kind(),
+                        std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::BrokenPipe
+                    )
+            ),
         "{err:?}"
     );
     assert!(matches!(

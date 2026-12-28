@@ -42,8 +42,35 @@ cargo test -p clip-core -p clip-backends -p clip-daemon -p clip-ui
 cargo clippy -p clip-ui --features gtk-panel --all-targets -- -D warnings
 ```
 
-`cargo test --workspace` também exige as devlibs; por isso o workspace define
-`default-members` sem `clip-ui`, `wayland-cosmic` e `x11`.
+### Compilar a camada GTK sem root
+
+Em máquinas sem `sudo` e sem as devlibs instaladas, dá para montar um sysroot local a
+partir dos `.deb` e usar `pkg-config` dele:
+
+```sh
+mkdir -p ~/debs ~/sysroot && cd ~/debs
+apt-get --print-uris -y install pkgconf libgtk-4-dev libgtk4-layer-shell-dev \
+  | grep -o "^'[^']*'" | tr -d "'" | xargs -P 8 -n 1 curl -fsSO
+for f in *.deb; do dpkg-deb -x "$f" ~/sysroot; done
+# As devlibs trazem symlinks para libs de runtime já presentes no sistema.
+cd ~/sysroot/usr/lib/x86_64-linux-gnu
+for l in gtk-4 pango-1.0 pangocairo-1.0 harfbuzz gdk_pixbuf-2.0 cairo cairo-gobject \
+         graphene-1.0 gio-2.0 gobject-2.0 glib-2.0 vulkan; do
+  tgt=$(ls /usr/lib/x86_64-linux-gnu/lib$l.so.* | head -1) && ln -sf "$tgt" "lib$l.so"
+done
+
+export PATH="$HOME/sysroot/usr/bin:$PATH"
+export PKG_CONFIG_PATH="$HOME/sysroot/usr/lib/x86_64-linux-gnu/pkgconfig"
+export LIBRARY_PATH="$HOME/sysroot/usr/lib/x86_64-linux-gnu"
+export LD_LIBRARY_PATH="$HOME/sysroot/usr/lib/x86_64-linux-gnu"
+cargo clippy -p clip-ui --features gtk-panel --all-targets -- -D warnings
+```
+
+Isso valida compilação e link; não substitui um teste de sessão real com compositor.
+
+`cargo test --workspace` passa a incluir `clip-ui`, `wayland-cosmic` e `x11`; apenas a
+feature `gtk-panel` exige as devlibs. O workspace mantém `default-members` sem
+`clip-ui` para que `cargo test` sem `-p` funcione em máquinas sem GTK.
 
 ## Estilo
 

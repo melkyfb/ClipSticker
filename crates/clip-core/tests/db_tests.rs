@@ -374,3 +374,32 @@ fn integrity_check_detects_corruption_without_overwriting_original() {
     assert!(Repository::open(dir.path()).is_err());
     assert_eq!(fs::read(&db).unwrap(), b"SQLite format 3\0CORRUPTED");
 }
+
+#[test]
+fn summary_carries_the_relative_image_path_for_thumbnails() {
+    let dir = TempDir::new("imgpath");
+    let mut repo = Repository::open(dir.path()).unwrap();
+    let item = repo
+        .insert_or_touch(&png(16, 9, 3), &limits(5), 1_000)
+        .unwrap();
+    let summaries = repo.list().unwrap();
+    let summary = summaries.iter().find(|s| s.id == item.id).unwrap();
+    assert_eq!(
+        summary.image_path.as_deref(),
+        Some(format!("images/{}.png", item.content_hash).as_str()),
+        "o painel precisa do caminho relativo para gerar a miniatura"
+    );
+    assert_eq!(summary.width, Some(16));
+    assert_eq!(summary.height, Some(9));
+
+    let text_item = repo
+        .insert_or_touch(&text("só texto"), &limits(5), 2_000)
+        .unwrap();
+    let text_summary = repo
+        .list()
+        .unwrap()
+        .into_iter()
+        .find(|s| s.id == text_item.id)
+        .unwrap();
+    assert_eq!(text_summary.image_path, None);
+}

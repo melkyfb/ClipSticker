@@ -40,9 +40,29 @@ pub enum Op {
     List,
     /// Ativa um item pelo ID, publicando-o na área de transferência.
     Activate,
+    /// Fixa ou desafixa o item pelo ID.
+    Pin,
+    /// Remove o item pelo ID do histórico.
+    Delete,
 }
 
 impl Op {
+    /// Nome na linha JSON.
+    pub fn as_wire(self) -> &'static str {
+        match self {
+            Self::Toggle => "toggle",
+            Self::Status => "status",
+            Self::Pause => "pause",
+            Self::Resume => "resume",
+            Self::Clear => "clear",
+            Self::ClearAll => "clear_all",
+            Self::List => "list",
+            Self::Activate => "activate",
+            Self::Pin => "pin",
+            Self::Delete => "delete",
+        }
+    }
+
     fn from_wire(s: &str) -> Option<Self> {
         match s {
             "toggle" => Some(Self::Toggle),
@@ -53,6 +73,8 @@ impl Op {
             "clear_all" => Some(Self::ClearAll),
             "list" => Some(Self::List),
             "activate" => Some(Self::Activate),
+            "pin" => Some(Self::Pin),
+            "delete" => Some(Self::Delete),
             _ => None,
         }
     }
@@ -130,11 +152,21 @@ pub fn decode_line(line: &str) -> Result<Request, IpcError> {
                 .ok_or_else(|| IpcError::InvalidJson("item deve ser um inteiro".into()))?,
         ),
     };
+    // `activate`, `pin` e `delete` agem sobre um item; as demais não aceitam ID.
     match (op, &item) {
-        (Op::Activate, None) => return Err(IpcError::InvalidJson("activate exige item".into())),
-        (Op::Activate, Some(_)) => {}
+        (Op::Activate | Op::Pin | Op::Delete, None) => {
+            return Err(IpcError::InvalidJson(format!(
+                "{} exige item",
+                op.as_wire()
+            )))
+        }
+        (Op::Activate | Op::Pin | Op::Delete, Some(_)) => {}
         (_, None) => {}
-        (_, Some(_)) => return Err(IpcError::InvalidJson("item só é aceito em activate".into())),
+        (_, Some(_)) => {
+            return Err(IpcError::InvalidJson(
+                "item só é aceito em activate, pin e delete".into(),
+            ))
+        }
     }
     Ok(Request {
         v: PROTOCOL_VERSION,
@@ -241,9 +273,19 @@ where
             error: Some(err.to_string()),
         },
     };
-    let encoded = encode_response(&response);
+    // Nunca fechar em silêncio: se a resposta não cabe no limite, o cliente
+    // recebe um JSON válido explicando a falha.
+    let mut encoded = encode_response(&response);
     if encoded.len() > MAX_LINE {
-        return Err(IpcError::TooLarge);
+        encoded = encode_response(&Response {
+            v: PROTOCOL_VERSION,
+            id: response.id,
+            ok: false,
+            state: None,
+            status: None,
+            items: None,
+            error: Some(IpcError::TooLarge.to_string()),
+        });
     }
     writeln!(&stream, "{encoded}")?;
     (&stream).flush()?;

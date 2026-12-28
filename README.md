@@ -14,10 +14,18 @@ MVP funcional do núcleo, daemon, CLI/IPC e painel, com limitações declaradas:
 - **Colagem automática condicionada.** O modo padrão (`paste.mode = "copy"`) apenas copia.
   O modo `auto` exige capacidade de injeção autorizada **e** destino verificado vigente;
   sem isso nenhuma tecla é enviada.
-- **Adaptadores de plataforma são fail-closed.** `wayland-cosmic` e `x11` classificam
-  capacidades a partir do que a sessão anuncia e autoriza, e recusam operações sem
-  capacidade. A ligação viva com `ext-data-control`/XTest exige uma sessão real com
-  compositor; até lá o daemon roda com o adaptador simulado determinístico.
+- **O binário não captura nada.** O daemon publicado roda com o adaptador
+  **simulado**: `clipsticker daemon` sobe, atende IPC e CLI, mas não lê nem publica
+  conteúdo. A ligação viva com `ext-data-control`/XTest exige uma sessão real com
+  compositor; `wayland-cosmic` e `x11` classificam capacidades (anunciado sem
+  autorização ≠ capacidade) e recusam operações sem capacidade. Trate o binário como
+  esqueleto de daemon, não como gerenciador funcional.
+- **O painel é iniciado pelo daemon, mas sem atalho próprio.** `toggle` abre inicia o
+  binário irmão `clipsticker-panel` (ou `CLIPSTICKER_PANEL`), que pede os resumos por
+  `list` e ativa por `activate`/`pin`/`delete`. O atalho `Super+V` é do desktop.
+- **Posicionamento adaptável não está ligado à superfície.** `compute_panel_position`
+  está testado, mas a janela usa ancoração fixa do layer-shell; a âncora por caret/
+  ponteiro depende da capacidade de âncora da sessão.
 - **Sem medição de desempenho.** A meta de `p95 < 50 ms` na abertura está definida em
   [docs/TEST-PLAN.md](docs/TEST-PLAN.md) mas ainda não foi medida em sessão real.
 - **A camada GTK4 não compila em qualquer máquina:** exige `libgtk-4-dev` e
@@ -81,9 +89,17 @@ validação de usuário do par, versão `1`, limite de 4 KiB e recusa de conteú
 
 {"v":1,"id":12,"op":"activate","item":1}
 {"v":1,"id":12,"ok":true,"state":"published"}
+
+{"v":1,"id":13,"op":"pin","item":1}
+{"v":1,"id":13,"ok":true,"state":"pinned"}
+
+{"v":1,"id":14,"op":"delete","item":1}
+{"v":1,"id":14,"ok":true,"state":"deleted"}
 ```
 
-`list` devolve apenas resumos; `activate` leva um ID, nunca conteúdo.
+`list` devolve apenas resumos, truncados para caber no limite de 4 KiB; `activate`,
+`pin` e `delete` levam um ID, nunca conteúdo. Uma resposta que não cabe no limite é
+respondida com um JSON de erro, nunca com o socket fechado em silêncio.
 
 ## Atalho no COSMIC
 
@@ -104,8 +120,11 @@ desconhecida ou valor inválido faz o daemon **iniciar pausado** e nomear a chav
 - Diretório de dados `0700`, arquivos `0600`; PNGs em `images/<sha256>.png`.
 - Sem logs de conteúdo, hash ou título de janela; sem telemetria.
 - `privacy.ignored_app_ids` bloqueia origens conhecidas; com filtros ativos, origem
-  desconhecida segue `unknown_source` (`skip`, `skip_if_filtered`, `allow`).
-- Pausa visível e persistente; retomar não captura a seleção já presente.
+  desconhecida segue `unknown_source` (`skip`, `skip_if_filtered`, `allow`). Como o
+  adaptador simulado não reporta origem, todo descarte por política aparece no
+  `status` como `FilteredSource` ou `FilteredUnknownSource` — nunca em silêncio.
+- Pausa persistente entre reinícios (marcador `paused` no diretório de dados, `0600`);
+  retomar não captura a seleção já presente.
 
 ## Documentação
 

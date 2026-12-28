@@ -48,11 +48,13 @@ pub struct Engine {
 
 impl Engine {
     pub fn new(repo: Repository, config: Config, backend: Box<dyn BackendSet + Send>) -> Self {
+        // RFC §08: a pausa é persistente entre reinícios.
+        let paused = read_pause_marker(&repo);
         Self {
             repo,
             config,
             backend: Arc::new(Mutex::new(backend)),
-            paused: false,
+            paused,
             generation: 1,
             panel_open: false,
             own_offers: HashSet::new(),
@@ -92,9 +94,18 @@ impl Engine {
         self.backend.lock().unwrap().capabilities()
     }
 
-    /// Resumos para o painel: nunca o conteúdo integral dos itens.
-    pub fn summaries(&self) -> Vec<ItemSummary> {
-        self.repo.list().unwrap_or_default()
+    /// Resumos para o painel: nunca o conteúdo integral dos itens. Erro de
+    /// armazenamento fica registrado na classe de erro em vez de virar lista
+    /// vazia silenciosa.
+    pub fn summaries(&mut self) -> Vec<ItemSummary> {
+        match self.repo.list() {
+            Ok(items) => items,
+            Err(err) => {
+                let class = storage_error_class(&err);
+                self.last_error_class = Some(class);
+                Vec::new()
+            }
+        }
     }
 
     pub fn toggle(&mut self) -> EngineResponse {
@@ -119,6 +130,7 @@ impl Engine {
         self.paused = paused;
         self.generation += 1;
         self.verified_target = None;
+        write_pause_marker(&self.repo, paused);
         EngineResponse::State {
             open: self.panel_open,
         }
@@ -152,6 +164,12 @@ impl Engine {
             return EngineResponse::Ignored;
         }
         if !should_capture(source_app_id, &self.config.privacy) {
+            // O descarte por política é explicado no status: com filtros ativos,
+            // origem desconhecida pode bloquear toda a captura (RFC §08).
+            self.last_error_class = Some(match source_app_id {
+                Some(_) => "FilteredSource".into(),
+                None => "FilteredUnknownSource".into(),
+            });
             return EngineResponse::Ignored;
         }
         match self
@@ -246,6 +264,69 @@ impl Engine {
         }
     }
 
+    /// Fixa ou desafixa um item no repositório; o painel não guarda esse estado.
+    pub fn pin(&mut self, id: ItemId, pinned: bool) -> EngineResponse {
+        match self
+            .repo
+            .set_pinned(id, pinned, &self.config.history, now_ms())
+        {
+            Ok(Some(_)) => {
+                self.last_error_class = None;
+                EngineResponse::State {
+                    open: self.panel_open,
+                }
+            }
+            Ok(None) => {
+                let class = "ItemNotFound".to_string();
+                self.last_error_class = Some(class.clone());
+                EngineResponse::Error(class)
+            }
+            Err(err) => {
+                let class = storage_error_class(&err);
+                self.last_error_class = Some(class.clone());
+                EngineResponse::Error(class)
+            }
+        }
+    }
+
+    /// Inverte a fixação de um item, mantendo a seleção pelo ID no painel.
+    pub fn toggle_pin(&mut self, id: ItemId) -> EngineResponse {
+        let current = match self.repo.get(id) {
+            Ok(Some(item)) => item.is_pinned,
+            Ok(None) => {
+                let class = "ItemNotFound".to_string();
+                self.last_error_class = Some(class.clone());
+                return EngineResponse::Error(class);
+            }
+            Err(err) => {
+                let class = storage_error_class(&err);
+                self.last_error_class = Some(class.clone());
+                return EngineResponse::Error(class);
+            }
+        };
+        self.pin(id, !current)
+    }
+
+    /// Remove um item do histórico e do disco, com a fila `pending_delete`.
+    pub fn remove(&mut self, id: ItemId) -> EngineResponse {
+        match self.repo.delete(id) {
+            Ok(true) => {
+                self.last_error_class = None;
+                EngineResponse::Cleared
+            }
+            Ok(false) => {
+                let class = "ItemNotFound".to_string();
+                self.last_error_class = Some(class.clone());
+                EngineResponse::Error(class)
+            }
+            Err(err) => {
+                let class = storage_error_class(&err);
+                self.last_error_class = Some(class.clone());
+                EngineResponse::Error(class)
+            }
+        }
+    }
+
     pub fn clear(&mut self, recent_only: bool) -> EngineResponse {
         let result = if recent_only {
             self.repo.clear_recent()
@@ -276,6 +357,75 @@ impl Engine {
 
     pub fn record_backend_error(&mut self, class: &str) {
         self.last_error_class = Some(class.to_string());
+    }
+}
+
+/// Limite de bytes de cada prévia na lista servida ao painel.
+const LIST_PREVIEW_LIMIT: usize = 160;
+
+/// Trunca as prévias e reduz a lista até caber no orçamento de bytes, mantendo
+/// os fixados antes dos recentes. A ativação sempre usa o conteúdo integral,
+/// então truncar a prévia não perde informação útil.
+pub fn fit_list(items: &[ItemSummary], budget: usize) -> Vec<ItemSummary> {
+    let mut trimmed: Vec<ItemSummary> = items
+        .iter()
+        .map(|item| {
+            let mut copy = item.clone();
+            copy.preview = truncate_bytes(&copy.preview, LIST_PREVIEW_LIMIT);
+            copy
+        })
+        .collect();
+
+    while serde_json::to_string(&trimmed)
+        .map(|s| s.len())
+        .unwrap_or(usize::MAX)
+        > budget
+        && !trimmed.is_empty()
+    {
+        // Remove o último item; fixados vêm primeiro na ordenação do repositório.
+        trimmed.pop();
+    }
+    trimmed
+}
+
+/// Trunca em `limit` bytes sem cortar um caractere UTF-8 no meio.
+fn truncate_bytes(text: &str, limit: usize) -> String {
+    if text.len() <= limit {
+        return text.to_string();
+    }
+    let mut end = limit;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    let mut out = text[..end].to_string();
+    out.push('…');
+    out
+}
+
+/// Marcador de pausa em arquivo próprio do diretório de dados (0600), para que
+/// a pausa sobreviva ao reinício sem alterar o esquema do Apêndice A.
+const PAUSE_MARKER: &str = "paused";
+
+fn pause_marker_path(repo: &Repository) -> std::path::PathBuf {
+    repo.data_dir().join(PAUSE_MARKER)
+}
+
+fn read_pause_marker(repo: &Repository) -> bool {
+    std::fs::read_to_string(pause_marker_path(repo))
+        .map(|value| value.trim() == "1")
+        .unwrap_or(false)
+}
+
+fn write_pause_marker(repo: &Repository, paused: bool) {
+    let path = pause_marker_path(repo);
+    let value = if paused { "1" } else { "0" };
+    if std::fs::write(&path, value).is_err() {
+        return;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
     }
 }
 

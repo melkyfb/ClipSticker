@@ -67,6 +67,8 @@ pub struct ItemSummary {
     pub content_type: ContentType,
     /// Prévia curta para a lista; a ativação sempre usa o conteúdo integral.
     pub preview: String,
+    /// Caminho relativo do PNG em `images/`, para miniaturas; `None` em texto.
+    pub image_path: Option<String>,
     pub width: Option<u32>,
     pub height: Option<u32>,
     pub is_pinned: bool,
