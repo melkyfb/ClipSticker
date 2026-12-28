@@ -1,6 +1,7 @@
 //! Núcleo independente de toolkit do ClipSticker.
 
 pub mod config;
+pub mod db;
 pub mod error;
 pub mod hash;
 pub mod types;
