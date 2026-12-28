@@ -6,7 +6,7 @@ use serde::Deserialize;
 use std::collections::HashSet;
 use std::path::Path;
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct Config {
     pub history: HistoryConfig,
@@ -100,18 +100,6 @@ impl Default for PrivacyConfig {
         Self {
             ignored_app_ids: Vec::new(),
             unknown_source: UnknownSourcePolicy::SkipIfFiltered,
-        }
-    }
-}
-
-impl Default for Config {
-    fn default() -> Self {
-        Self {
-            history: HistoryConfig::default(),
-            ui: UiConfig::default(),
-            shortcut: ShortcutConfig::default(),
-            paste: PasteConfig::default(),
-            privacy: PrivacyConfig::default(),
         }
     }
 }
