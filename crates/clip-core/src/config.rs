@@ -295,6 +295,6 @@ fn check_positive_u64(
 }
 
 /// Conjunto de app IDs ignorados para checagem O(1) na política de captura.
-pub fn ignored_app_ids(config: &Config) -> HashSet<&str> {
-    config.privacy.ignored_app_ids.iter().map(String::as_str).collect()
+pub fn ignored_app_ids(privacy: &PrivacyConfig) -> HashSet<&str> {
+    privacy.ignored_app_ids.iter().map(String::as_str).collect()
 }
