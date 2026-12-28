@@ -5,7 +5,9 @@ edition.workspace = true
 rust-version.workspace = true
 description = "Futura integração X11 (XFixes, XQueryPointer, XTest) do ClipSticker"
 
+[lib]
+name = "x11_backend"
+
 [dependencies]
 clip-core.workspace = true
 clip-backends.workspace = true
-x11rb = "0.14"
