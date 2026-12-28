@@ -30,6 +30,12 @@ export XDG_CONFIG_HOME="$WORK/config"
 mkdir -p "$XDG_RUNTIME_DIR" "$XDG_DATA_HOME" "$XDG_CONFIG_HOME"
 chmod 700 "$XDG_RUNTIME_DIR" "$XDG_DATA_HOME"
 
+# O toggle inicia o painel como processo separado. Em um teste de fumaça não
+# queremos uma janela solta na sessão: apontamos o painel para um marcador e
+# verificamos que o daemon de fato o iniciou.
+MARKER="$WORK/painel-iniciado"
+export CLIPSTICKER_PANEL="/usr/bin/touch $MARKER"
+
 echo "→ iniciando daemon em $XDG_DATA_HOME"
 "$BIN" daemon >"$WORK/daemon.log" 2>&1 &
 PID=$!
@@ -52,6 +58,17 @@ run() {
 
 run status
 run toggle
+for _ in $(seq 1 40); do
+  [[ -e "$MARKER" ]] && break
+  sleep 0.05
+done
+if [[ -e "$MARKER" ]]; then
+  echo "→ o daemon iniciou o painel (marcador criado)"
+else
+  echo "✗ toggle aberto não iniciou o painel" >&2
+  cat "$WORK/daemon.log" >&2
+  exit 1
+fi
 run status
 run pause
 run status

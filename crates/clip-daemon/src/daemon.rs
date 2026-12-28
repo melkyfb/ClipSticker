@@ -327,12 +327,26 @@ pub fn run_default_daemon() -> Result<(), DaemonError> {
     })
 }
 
-/// Comando do painel: `CLIPSTICKER_PANEL` ou o binário irmão `clipsticker-panel`.
+/// Comando do painel: `CLIPSTICKER_PANEL` (programa e argumentos) ou o binário
+/// irmão `clipsticker-panel`.
 fn default_panel_command() -> Option<(PathBuf, Vec<String>)> {
-    if let Some(program) = std::env::var_os("CLIPSTICKER_PANEL") {
-        return Some((PathBuf::from(program), Vec::new()));
+    if let Some(command) = panel_command_from_env(std::env::var_os("CLIPSTICKER_PANEL")) {
+        return Some(command);
     }
     let exe = std::env::current_exe().ok()?;
     let panel = exe.with_file_name("clipsticker-panel");
     panel.exists().then_some((panel, Vec::new()))
+}
+
+/// Interpreta `CLIPSTICKER_PANEL`: a primeira palavra é o programa, o resto são
+/// argumentos. Uso previsto em testes e em setups com override explícito.
+pub fn panel_command_from_env(value: Option<std::ffi::OsString>) -> Option<(PathBuf, Vec<String>)> {
+    use std::os::unix::ffi::OsStringExt;
+    let text = std::string::String::from_utf8_lossy(&value?.into_vec()).to_string();
+    let mut parts: Vec<String> = text.split_whitespace().map(str::to_string).collect();
+    let program = parts.first()?.clone();
+    if program.trim().is_empty() {
+        return None;
+    }
+    Some((PathBuf::from(program), parts.split_off(1)))
 }
