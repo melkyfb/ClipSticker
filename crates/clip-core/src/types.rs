@@ -239,3 +239,25 @@ pub struct Status {
     pub recent_count: usize,
     pub last_error_class: Option<String>,
 }
+
+impl std::fmt::Display for Status {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        writeln!(f, "versão: {}", self.version)?;
+        writeln!(f, "pausado: {}", if self.paused { "sim" } else { "não" })?;
+        writeln!(f, "fixados: {} · recentes: {}", self.pinned_count, self.recent_count)?;
+        writeln!(
+            f,
+            "capacidades: leitura={} publicar={} camada={} âncora={} colar={} ponteiro_global={}",
+            self.capabilities.background_read,
+            self.capabilities.publish,
+            self.capabilities.layer_shell,
+            self.capabilities.anchor,
+            self.capabilities.paste,
+            self.capabilities.global_pointer
+        )?;
+        match &self.last_error_class {
+            Some(class) => writeln!(f, "último erro: {class}"),
+            None => writeln!(f, "último erro: nenhum"),
+        }
+    }
+}
