@@ -16,6 +16,7 @@ fn encode_and_decode_match_rfc_examples() {
         v: 1,
         id: 7,
         op: Op::Toggle,
+        item: None,
     };
     let line = encode(&req);
     assert_eq!(line, r#"{"v":1,"id":7,"op":"toggle"}"#);
@@ -36,8 +37,14 @@ fn all_ops_roundtrip() {
         (Op::Resume, "resume"),
         (Op::Clear, "clear"),
         (Op::ClearAll, "clear_all"),
+        (Op::List, "list"),
     ] {
-        let req = Request { v: 1, id: 1, op };
+        let req = Request {
+            v: 1,
+            id: 1,
+            op,
+            item: None,
+        };
         assert_eq!(
             encode(&req),
             format!(r#"{{"v":1,"id":1,"op":"{expected}"}}"#)
@@ -76,6 +83,51 @@ fn rejects_oversized_line_and_invalid_payloads() {
 }
 
 #[test]
+fn list_and_activate_carry_only_ids_and_summaries() {
+    let list = Request {
+        v: 1,
+        id: 11,
+        op: Op::List,
+        item: None,
+    };
+    assert_eq!(encode(&list), r#"{"v":1,"id":11,"op":"list"}"#);
+    assert_eq!(decode_line(&encode(&list)).unwrap(), list);
+
+    let activate = Request {
+        v: 1,
+        id: 12,
+        op: Op::Activate,
+        item: Some(42),
+    };
+    assert_eq!(
+        encode(&activate),
+        r#"{"v":1,"id":12,"op":"activate","item":42}"#
+    );
+    assert_eq!(decode_line(&encode(&activate)).unwrap(), activate);
+
+    // Sem ID não há o que ativar, e `list` não aceita ID.
+    assert!(matches!(
+        decode_line(r#"{"v":1,"id":13,"op":"activate"}"#),
+        Err(IpcError::InvalidJson(_))
+    ));
+    assert!(matches!(
+        decode_line(r#"{"v":1,"id":14,"op":"list","item":1}"#),
+        Err(IpcError::InvalidJson(_))
+    ));
+    assert!(matches!(
+        decode_line(r#"{"v":1,"id":15,"op":"toggle","item":1}"#),
+        Err(IpcError::InvalidJson(_))
+    ));
+
+    // A resposta de `list` traz resumos, nunca conteúdo integral.
+    let line = r#"{"v":1,"id":11,"ok":true,"items":[{"id":1,"content_type":"text","preview":"a","width":null,"height":null,"is_pinned":false,"created_at":1,"last_used_at":1,"use_seq":1,"available":true}]}"#;
+    let response = serde_json::from_str::<Response>(line).unwrap();
+    let items = response.items.unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].preview, "a");
+}
+
+#[test]
 fn socket_path_is_inside_xdg_runtime_dir() {
     let dir = std::env::temp_dir().join(format!("clipsticker-ipc-path-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
@@ -106,6 +158,7 @@ fn serve_once_enforces_peer_uid_and_answers_request() {
             ok: true,
             state: Some("open".into()),
             status: None,
+            items: None,
             error: None,
         })
     });
@@ -115,6 +168,7 @@ fn serve_once_enforces_peer_uid_and_answers_request() {
             v: 1,
             id: 7,
             op: Op::Toggle,
+            item: None,
         },
     )
     .unwrap();
@@ -131,6 +185,7 @@ fn serve_once_enforces_peer_uid_and_answers_request() {
             ok: false,
             state: None,
             status: None,
+            items: None,
             error: None,
         })
     });
@@ -140,6 +195,7 @@ fn serve_once_enforces_peer_uid_and_answers_request() {
             v: 1,
             id: 8,
             op: Op::Status,
+            item: None,
         },
     )
     .unwrap_err();
@@ -166,7 +222,8 @@ fn serve_once_enforces_peer_uid_and_answers_request() {
         encode(&Request {
             v: 1,
             id: 9,
-            op: Op::Status
+            op: Op::Status,
+            item: None,
         })
     );
     let mut line = String::new();

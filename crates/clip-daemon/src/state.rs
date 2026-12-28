@@ -92,6 +92,11 @@ impl Engine {
         self.backend.lock().unwrap().capabilities()
     }
 
+    /// Resumos para o painel: nunca o conteúdo integral dos itens.
+    pub fn summaries(&self) -> Vec<ItemSummary> {
+        self.repo.list().unwrap_or_default()
+    }
+
     pub fn toggle(&mut self) -> EngineResponse {
         self.panel_open = !self.panel_open;
         EngineResponse::State {

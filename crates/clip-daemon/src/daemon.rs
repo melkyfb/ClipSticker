@@ -165,12 +165,14 @@ fn handle_request(engine: &mut Engine, req: Request) -> Response {
     let base = |ok: bool,
                 state: Option<String>,
                 status: Option<clip_core::types::Status>,
+                items: Option<Vec<clip_core::types::ItemSummary>>,
                 error: Option<String>| Response {
         v: 1,
         id: req.id,
         ok,
         state,
         status,
+        items,
         error,
     };
     match req.op {
@@ -180,28 +182,41 @@ fn handle_request(engine: &mut Engine, req: Request) -> Response {
                 Some(if open { "open" } else { "closed" }.into()),
                 None,
                 None,
+                None,
             ),
-            EngineResponse::Error(err) => base(false, None, None, Some(err)),
-            _ => base(false, None, None, Some("resposta inesperada".into())),
+            EngineResponse::Error(err) => base(false, None, None, None, Some(err)),
+            _ => base(false, None, None, None, Some("resposta inesperada".into())),
         },
-        Op::Status => base(true, None, Some(engine.status()), None),
+        Op::Status => base(true, None, Some(engine.status()), None, None),
         Op::Pause => {
             engine.set_paused(true);
-            base(true, Some("paused".into()), None, None)
+            base(true, Some("paused".into()), None, None, None)
         }
         Op::Resume => {
             engine.set_paused(false);
-            base(true, Some("resumed".into()), None, None)
+            base(true, Some("resumed".into()), None, None, None)
         }
         Op::Clear => match engine.clear(true) {
-            EngineResponse::Cleared => base(true, Some("cleared".into()), None, None),
-            EngineResponse::Error(err) => base(false, None, None, Some(err)),
-            _ => base(false, None, None, Some("resposta inesperada".into())),
+            EngineResponse::Cleared => base(true, Some("cleared".into()), None, None, None),
+            EngineResponse::Error(err) => base(false, None, None, None, Some(err)),
+            _ => base(false, None, None, None, Some("resposta inesperada".into())),
         },
         Op::ClearAll => match engine.clear(false) {
-            EngineResponse::Cleared => base(true, Some("cleared_all".into()), None, None),
-            EngineResponse::Error(err) => base(false, None, None, Some(err)),
-            _ => base(false, None, None, Some("resposta inesperada".into())),
+            EngineResponse::Cleared => base(true, Some("cleared_all".into()), None, None, None),
+            EngineResponse::Error(err) => base(false, None, None, None, Some(err)),
+            _ => base(false, None, None, None, Some("resposta inesperada".into())),
+        },
+        // A lista traz apenas resumos; o conteúdo integral fica no repositório.
+        Op::List => base(true, None, None, Some(engine.summaries()), None),
+        Op::Activate => match req.item {
+            Some(id) => match engine.activate(id, engine.generation()) {
+                EngineResponse::Published { .. } => {
+                    base(true, Some("published".into()), None, None, None)
+                }
+                EngineResponse::Error(err) => base(false, None, None, None, Some(err)),
+                _ => base(false, None, None, None, Some("resposta inesperada".into())),
+            },
+            None => base(false, None, None, None, Some("activate exige item".into())),
         },
     }
 }

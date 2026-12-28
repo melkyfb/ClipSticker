@@ -108,7 +108,12 @@ fn dispatch(op: Op) -> i32 {
 
 fn dispatch_response(op: Op) -> Result<Response, i32> {
     let path = socket_path();
-    let req = Request { v: 1, id: 1, op };
+    let req = Request {
+        v: 1,
+        id: 1,
+        op,
+        item: None,
+    };
     match send_request(&path, &req) {
         Ok(resp) if resp.ok => Ok(resp),
         Ok(resp) => Ok(resp),

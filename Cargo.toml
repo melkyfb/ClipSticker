@@ -16,6 +16,7 @@ rust-version = "1.85"
 [workspace.dependencies]
 clip-core = { path = "crates/clip-core" }
 clip-backends = { path = "crates/clip-backends" }
+clip-daemon = { path = "crates/clip-daemon" }
 clap = { version = "4", features = ["derive"] }
 libc = "0.2"
 rusqlite = { version = "0.32", features = ["bundled"] }

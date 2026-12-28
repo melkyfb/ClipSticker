@@ -1,6 +1,6 @@
 //! Protocolo de controle JSON por linha sobre socket Unix (RFC §08).
 
-use clip_core::types::Status;
+use clip_core::types::{ItemId, Status};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -36,6 +36,10 @@ pub enum Op {
     Resume,
     Clear,
     ClearAll,
+    /// Pede os resumos da lista; o conteúdo integral nunca trafega no protocolo.
+    List,
+    /// Ativa um item pelo ID, publicando-o na área de transferência.
+    Activate,
 }
 
 impl Op {
@@ -47,6 +51,8 @@ impl Op {
             "resume" => Some(Self::Resume),
             "clear" => Some(Self::Clear),
             "clear_all" => Some(Self::ClearAll),
+            "list" => Some(Self::List),
+            "activate" => Some(Self::Activate),
             _ => None,
         }
     }
@@ -57,6 +63,9 @@ pub struct Request {
     pub v: u32,
     pub id: u64,
     pub op: Op,
+    /// ID do item para `activate`; ausente nas demais operações.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub item: Option<ItemId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -68,6 +77,9 @@ pub struct Response {
     pub state: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub status: Option<Status>,
+    /// Resumos da lista, apenas para `list`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub items: Option<Vec<clip_core::types::ItemSummary>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
 }
@@ -90,7 +102,7 @@ pub fn decode_line(line: &str) -> Result<Request, IpcError> {
         .as_object()
         .ok_or_else(|| IpcError::InvalidJson("raiz deve ser objeto".into()))?;
     for key in table.keys() {
-        if !matches!(key.as_str(), "v" | "id" | "op") {
+        if !matches!(key.as_str(), "v" | "id" | "op" | "item") {
             return Err(IpcError::InvalidJson(format!("campo não permitido: {key}")));
         }
     }
@@ -110,10 +122,25 @@ pub fn decode_line(line: &str) -> Result<Request, IpcError> {
         .and_then(|v| v.as_str())
         .ok_or_else(|| IpcError::InvalidJson("op ausente ou inválido".into()))?;
     let op = Op::from_wire(op).ok_or_else(|| IpcError::UnknownOp(op.to_string()))?;
+    let item = match table.get("item") {
+        None => None,
+        Some(value) => Some(
+            value
+                .as_i64()
+                .ok_or_else(|| IpcError::InvalidJson("item deve ser um inteiro".into()))?,
+        ),
+    };
+    match (op, &item) {
+        (Op::Activate, None) => return Err(IpcError::InvalidJson("activate exige item".into())),
+        (Op::Activate, Some(_)) => {}
+        (_, None) => {}
+        (_, Some(_)) => return Err(IpcError::InvalidJson("item só é aceito em activate".into())),
+    }
     Ok(Request {
         v: PROTOCOL_VERSION,
         id,
         op,
+        item,
     })
 }
 
@@ -210,6 +237,7 @@ where
             ok: false,
             state: None,
             status: None,
+            items: None,
             error: Some(err.to_string()),
         },
     };
