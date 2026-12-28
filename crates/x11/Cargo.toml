@@ -3,6 +3,8 @@ name = "x11"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
 description = "Futura integração X11 (XFixes, XQueryPointer, XTest) do ClipSticker"
 
 [lib]

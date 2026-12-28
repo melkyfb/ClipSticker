@@ -3,6 +3,8 @@ name = "clip-backends"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
 description = "Contratos de plataforma e adaptador simulado do ClipSticker"
 
 [dependencies]

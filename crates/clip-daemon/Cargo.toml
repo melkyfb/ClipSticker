@@ -3,6 +3,8 @@ name = "clip-daemon"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
 description = "Instância única, CLI, IPC e política de captura do ClipSticker"
 
 [[bin]]
