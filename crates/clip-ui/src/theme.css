@@ -1,0 +1,82 @@
+/* Design system Minimalism & Swiss — tokens do ClipSticker (RFC §03).
+ * Cores derivadas do tema do sistema; transparência discreta e cantos
+ * arredondados. Sem emoji como ícone: estado é forma + texto. */
+
+window.clipsticker-panel {
+  background-color: alpha(@window_bg_color, 0.96);
+  color: @window_fg_color;
+  font-family: "Inter", "Cantarell", sans-serif;
+  font-size: 10pt;
+}
+
+clipsticker-panel box.clipsticker-surface {
+  background-color: @window_bg_color;
+  border-radius: 12px;
+  border: 1px solid alpha(@window_fg_color, 0.12);
+  padding: 12px;
+}
+
+label.clipsticker-section {
+  color: alpha(@window_fg_color, 0.65);
+  font-size: 8pt;
+  font-weight: 600;
+  padding: 4px 2px;
+}
+
+label.clipsticker-preview {
+  color: @window_fg_color;
+}
+
+label.clipsticker-empty {
+  color: alpha(@window_fg_color, 0.7);
+  padding: 12px 4px;
+}
+
+label.clipsticker-error {
+  color: #DC2626;
+  padding: 8px 4px;
+}
+
+row.clipsticker-row {
+  border-radius: 8px;
+  padding: 6px 8px;
+}
+
+row.clipsticker-row:selected {
+  background-color: #1E3A5F;
+  color: #FFFFFF;
+}
+
+button.clipsticker-rowaction {
+  min-width: 24px;
+  min-height: 24px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: transparent;
+  color: alpha(@window_fg_color, 0.7);
+  border: none;
+  box-shadow: none;
+}
+
+button.clipsticker-rowaction:hover {
+  background-color: alpha(@window_fg_color, 0.08);
+}
+
+/* Foco visível com no mínimo 2 px de contorno. */
+button.clipsticker-rowaction:focus-visible,
+row.clipsticker-row:focus-visible {
+  outline: 2px solid #059669;
+  outline-offset: 2px;
+}
+
+clipsticker-panel label.clipsticker-pinned {
+  color: #059669;
+}
+
+/* Reduced motion: sem transições nem animações de abertura. */
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none;
+    animation: none;
+  }
+}

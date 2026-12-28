@@ -1,0 +1,45 @@
+# Configuração do ClipSticker (RFC 001, Apêndice B).
+#
+# Copie para $XDG_CONFIG_HOME/clipsticker/config.toml (padrão
+# ~/.config/clipsticker/config.toml).
+#
+# A validação é estrita: chave desconhecida ou valor inválido faz o daemon iniciar
+# pausado e nomear a chave em `clipsticker status`, em vez de ignorar a restrição.
+
+[history]
+# Limite de recentes; fixados não têm cota numérica.
+max_recent = 30
+# 1 MiB por texto.
+max_text_bytes = 1048576
+# 10 MiB por PNG.
+max_png_bytes = 10485760
+# 16.000.000 pixels por imagem.
+max_pixels = 16000000
+
+[ui]
+# system | light | dark
+theme = "system"
+# auto | caret | pointer | center
+anchor = "auto"
+# Distância vertical entre a âncora e o painel.
+offset_y = 24
+# Margem mínima em relação às bordas do monitor.
+margin = 12
+
+[shortcut]
+# Quem registra o atalho: o desktop (atalho personalizado) ou o provedor nativo.
+provider = "desktop"
+binding = "Super+V"
+
+[paste]
+# copy (padrão) apenas copia; auto exige capacidade autorizada e destino verificado.
+mode = "copy"
+# Combinação usada em terminais reconhecidos quando o modo for auto.
+terminal_binding = "Ctrl+Shift+V"
+
+[privacy]
+# Aplicativos de origem nunca capturados (IDs exatos).
+ignored_app_ids = []
+# skip | skip_if_filtered | allow
+# Com filtros ativos, skip_if_filtered bloqueia a origem desconhecida.
+unknown_source = "skip_if_filtered"
