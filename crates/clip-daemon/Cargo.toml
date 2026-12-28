@@ -1,0 +1,19 @@
+[package]
+name = "clip-daemon"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Instância única, CLI, IPC e política de captura do ClipSticker"
+
+[[bin]]
+name = "clipsticker"
+path = "src/main.rs"
+
+[dependencies]
+clip-core.workspace = true
+clip-backends.workspace = true
+clap.workspace = true
+libc.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true

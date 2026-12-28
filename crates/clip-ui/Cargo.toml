@@ -1,0 +1,13 @@
+[package]
+name = "clip-ui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Painel GTK4 acessível do ClipSticker"
+
+[dependencies]
+clip-core.workspace = true
+gtk4 = "0.9"
+gtk4-layer-shell = "0.5"
+serde.workspace = true
+serde_json.workspace = true

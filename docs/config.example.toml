@@ -1,0 +1,23 @@
+[history]
+max_recent = 30
+max_text_bytes = 1048576
+max_png_bytes = 10485760
+max_pixels = 16000000
+
+[ui]
+theme = "system"
+anchor = "auto"
+offset_y = 24
+margin = 12
+
+[shortcut]
+provider = "desktop"
+binding = "Super+V"
+
+[paste]
+mode = "copy"
+terminal_binding = "Ctrl+Shift+V"
+
+[privacy]
+ignored_app_ids = []
+unknown_source = "skip_if_filtered"

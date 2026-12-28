@@ -1,0 +1,9 @@
+[package]
+name = "clip-backends"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Contratos de plataforma e adaptador simulado do ClipSticker"
+
+[dependencies]
+clip-core.workspace = true

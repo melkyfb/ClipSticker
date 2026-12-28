@@ -1,0 +1,11 @@
+[package]
+name = "x11"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Futura integração X11 (XFixes, XQueryPointer, XTest) do ClipSticker"
+
+[dependencies]
+clip-core.workspace = true
+clip-backends.workspace = true
+x11rb = "0.14"
