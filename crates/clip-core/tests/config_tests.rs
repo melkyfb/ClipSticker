@@ -20,7 +20,10 @@ fn defaults_match_appendix_b() {
     assert_eq!(cfg.paste.mode, PasteMode::Copy);
     assert_eq!(cfg.paste.terminal_binding, "Ctrl+Shift+V");
     assert!(cfg.privacy.ignored_app_ids.is_empty());
-    assert_eq!(cfg.privacy.unknown_source, UnknownSourcePolicy::SkipIfFiltered);
+    assert_eq!(
+        cfg.privacy.unknown_source,
+        UnknownSourcePolicy::SkipIfFiltered
+    );
 }
 
 #[test]

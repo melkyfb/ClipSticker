@@ -116,7 +116,7 @@ pub struct PanelPlacement {
     pub overlaps_anchor: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct OfferId(pub String);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -143,11 +143,21 @@ pub struct Shortcut {
 
 impl Shortcut {
     pub fn ctrl_v() -> Self {
-        Self { ctrl: true, shift: false, alt: false, key: "v".into() }
+        Self {
+            ctrl: true,
+            shift: false,
+            alt: false,
+            key: "v".into(),
+        }
     }
 
     pub fn ctrl_shift_v() -> Self {
-        Self { ctrl: true, shift: true, alt: false, key: "v".into() }
+        Self {
+            ctrl: true,
+            shift: true,
+            alt: false,
+            key: "v".into(),
+        }
     }
 }
 
@@ -244,7 +254,11 @@ impl std::fmt::Display for Status {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         writeln!(f, "versão: {}", self.version)?;
         writeln!(f, "pausado: {}", if self.paused { "sim" } else { "não" })?;
-        writeln!(f, "fixados: {} · recentes: {}", self.pinned_count, self.recent_count)?;
+        writeln!(
+            f,
+            "fixados: {} · recentes: {}",
+            self.pinned_count, self.recent_count
+        )?;
         writeln!(
             f,
             "capacidades: leitura={} publicar={} camada={} âncora={} colar={} ponteiro_global={}",

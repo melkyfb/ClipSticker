@@ -151,7 +151,15 @@ pub fn parse_config(text: &str) -> Result<Config, ConfigError> {
     // Validação explícita por chave para que erros de privacidade nunca sejam
     // ignorados silenciosamente (RFC §07).
     let allowed: [(&str, &[&str]); 5] = [
-        ("history", &["max_recent", "max_text_bytes", "max_png_bytes", "max_pixels"]),
+        (
+            "history",
+            &[
+                "max_recent",
+                "max_text_bytes",
+                "max_png_bytes",
+                "max_pixels",
+            ],
+        ),
         ("ui", &["theme", "anchor", "offset_y", "margin"]),
         ("shortcut", &["provider", "binding"]),
         ("paste", &["mode", "terminal_binding"]),
@@ -208,8 +216,7 @@ pub fn parse_config(text: &str) -> Result<Config, ConfigError> {
         }
     }
 
-    let cfg: Config = toml::from_str(text)
-        .map_err(|e| ConfigError::InvalidToml(e.to_string()))?;
+    let cfg: Config = toml::from_str(text).map_err(|e| ConfigError::InvalidToml(e.to_string()))?;
     Ok(cfg)
 }
 

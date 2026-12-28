@@ -18,9 +18,34 @@ pub fn should_capture(source_app_id: Option<&str>, config: &PrivacyConfig) -> bo
     }
 }
 
+/// Reconhece apenas terminais conhecidos para aplicar `terminal_binding`.
+pub fn is_terminal(app_id: &str) -> bool {
+    let lower = app_id.to_ascii_lowercase();
+    const KNOWN: &[&str] = &[
+        "cosmicterm",
+        "gnome.terminal",
+        "konsole",
+        "xfce4-terminal",
+        "alacritty",
+        "kitty",
+        "wezterm",
+        "ghostty",
+        "tilix",
+        "terminator",
+        "foot",
+        "xterm",
+        "urxvt",
+    ];
+    KNOWN.iter().any(|id| lower.contains(id))
+}
+
 /// Abre com o recente mais novo; sem recentes, o primeiro fixado.
 pub fn default_selection(summaries: &[ItemSummary]) -> Option<ItemId> {
-    summaries.iter().find(|s| !s.is_pinned).or_else(|| summaries.first()).map(|s| s.id)
+    summaries
+        .iter()
+        .find(|s| !s.is_pinned)
+        .or_else(|| summaries.first())
+        .map(|s| s.id)
 }
 
 /// Percorre as duas seções sem circular nas pontas.
@@ -54,7 +79,11 @@ pub fn selection_after_delete(
     deleted: ItemId,
 ) -> Option<ItemId> {
     let deleted_idx = before.iter().position(|s| s.id == deleted)?;
-    let remaining: Vec<ItemId> = before.iter().filter(|s| s.id != deleted).map(|s| s.id).collect();
+    let remaining: Vec<ItemId> = before
+        .iter()
+        .filter(|s| s.id != deleted)
+        .map(|s| s.id)
+        .collect();
     if let Some(cur) = current {
         if cur != deleted && remaining.contains(&cur) {
             return Some(cur);

@@ -2,9 +2,11 @@
 
 use crate::traits::{AnchorProvider, BackendSet, ClipboardProvider, PasteInjector};
 use clip_core::types::{
-    Anchor, BackendError, Capabilities, ClipboardEvent, Item, OfferId, Shortcut, VerifiedTarget,
+    Anchor, BackendError, Capabilities, ClipboardEvent, ClipboardPayload, Item, OfferId, Shortcut,
+    VerifiedTarget,
 };
-use std::sync::mpsc::Sender;
+use std::collections::HashMap;
+use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -20,6 +22,9 @@ struct Shared {
     error: Option<BackendError>,
     capabilities: Capabilities,
     anchor: Option<Anchor>,
+    offers: HashMap<OfferId, ClipboardPayload>,
+    generation_offers: HashMap<u64, OfferId>,
+    publish_gate: Option<(Sender<()>, mpsc::Receiver<()>)>,
 }
 
 /// Alça de controle do teste: injeta eventos, falhas e mudanças de sessão.
@@ -48,7 +53,9 @@ impl MockBackend {
             ..Shared::default()
         }));
         (
-            Self { shared: Arc::clone(&shared) },
+            Self {
+                shared: Arc::clone(&shared),
+            },
             MockController { shared },
         )
     }
@@ -66,8 +73,32 @@ impl MockController {
         let mut shared = self.shared.lock().unwrap();
         shared.generation = generation;
         if let Some(tx) = &shared.events {
-            let _ = tx.send(ClipboardEvent::Offer { mime_types, generation });
+            let _ = tx.send(ClipboardEvent::Offer {
+                mime_types,
+                generation,
+            });
         }
+    }
+
+    /// Registra uma oferta com conteúdo e anuncia o evento correspondente.
+    pub fn emit_offer_with_payload(&self, payload: ClipboardPayload, generation: u64) -> OfferId {
+        let mut shared = self.shared.lock().unwrap();
+        shared.generation = generation;
+        shared.offer_seq += 1;
+        let offer = OfferId(format!("mock-offer-{}", shared.offer_seq));
+        shared.offers.insert(offer.clone(), payload);
+        shared.generation_offers.insert(generation, offer.clone());
+        let mime_types = match shared.offers.get(&offer).unwrap() {
+            ClipboardPayload::Text(_) => vec!["text/plain;charset=utf-8".into()],
+            ClipboardPayload::Image { .. } => vec!["image/png".into()],
+        };
+        if let Some(tx) = &shared.events {
+            let _ = tx.send(ClipboardEvent::Offer {
+                mime_types,
+                generation,
+            });
+        }
+        offer
     }
 
     pub fn emit_empty(&self, generation: u64) {
@@ -85,7 +116,9 @@ impl MockController {
         shared.capabilities = Capabilities::default();
         shared.error = Some(BackendError::ConnectionLost);
         if let Some(tx) = &shared.events {
-            let _ = tx.send(ClipboardEvent::Disconnected { reason: reason.to_string() });
+            let _ = tx.send(ClipboardEvent::Disconnected {
+                reason: reason.to_string(),
+            });
         }
     }
 
@@ -116,6 +149,14 @@ impl MockController {
         self.shared.lock().unwrap().anchor = anchor;
     }
 
+    /// Bloqueia a próxima publicação até que o teste libere o gate.
+    pub fn set_publish_gate(&self) -> (mpsc::Receiver<()>, Sender<()>) {
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        self.shared.lock().unwrap().publish_gate = Some((entered_tx, release_rx));
+        (entered_rx, release_tx)
+    }
+
     pub fn active_offer(&self) -> Option<OfferId> {
         self.shared.lock().unwrap().active_offer.clone()
     }
@@ -133,24 +174,58 @@ impl ClipboardProvider for MockBackend {
     fn watch(&mut self, events: Sender<ClipboardEvent>) -> Result<(), BackendError> {
         let mut shared = self.shared.lock().unwrap();
         Self::check_error(&shared)?;
-        if !shared.capabilities.background_read {
-            return Err(BackendError::MissingResource);
-        }
         shared.events = Some(events);
         Ok(())
     }
 
     fn publish(&mut self, _item: &Item) -> Result<OfferId, BackendError> {
-        let mut shared = self.shared.lock().unwrap();
-        Self::check_error(&shared)?;
-        if !shared.capabilities.publish {
-            return Err(BackendError::MissingResource);
+        let gate = {
+            let mut shared = self.shared.lock().unwrap();
+            Self::check_error(&shared)?;
+            if !shared.capabilities.publish {
+                return Err(BackendError::MissingResource);
+            }
+            let gate = shared.publish_gate.take();
+            drop(shared);
+            gate
+        };
+        if let Some((entered, release)) = gate {
+            let _ = entered.send(());
+            let _ = release.recv();
         }
+        let mut shared = self.shared.lock().unwrap();
         shared.offer_seq += 1;
         let offer = OfferId(format!("mock-offer-{}", shared.offer_seq));
         shared.active_offer = Some(offer.clone());
         shared.publications.push(offer.clone());
         Ok(offer)
+    }
+
+    fn read(&mut self, offer: &OfferId) -> Result<ClipboardPayload, BackendError> {
+        let shared = self.shared.lock().unwrap();
+        Self::check_error(&shared)?;
+        if !shared.capabilities.background_read {
+            return Err(BackendError::MissingResource);
+        }
+        shared
+            .offers
+            .get(offer)
+            .cloned()
+            .ok_or(BackendError::InvalidOffer)
+    }
+
+    fn read_current(
+        &mut self,
+        generation: u64,
+    ) -> Result<(OfferId, ClipboardPayload), BackendError> {
+        let shared = self.shared.lock().unwrap();
+        Self::check_error(&shared)?;
+        let offer = shared
+            .generation_offers
+            .get(&generation)
+            .ok_or(BackendError::InvalidOffer)?;
+        let payload = shared.offers.get(offer).ok_or(BackendError::InvalidOffer)?;
+        Ok((offer.clone(), payload.clone()))
     }
 }
 
@@ -185,6 +260,10 @@ impl PasteInjector for MockBackend {
         }
         shared.sent_keys.push(keys);
         Ok(())
+    }
+
+    fn set_verified_target(&mut self, target: Option<VerifiedTarget>) {
+        self.shared.lock().unwrap().verified_target = target;
     }
 }
 

@@ -110,7 +110,11 @@ pub fn decode_line(line: &str) -> Result<Request, IpcError> {
         .and_then(|v| v.as_str())
         .ok_or_else(|| IpcError::InvalidJson("op ausente ou inválido".into()))?;
     let op = Op::from_wire(op).ok_or_else(|| IpcError::UnknownOp(op.to_string()))?;
-    Ok(Request { v: PROTOCOL_VERSION, id, op })
+    Ok(Request {
+        v: PROTOCOL_VERSION,
+        id,
+        op,
+    })
 }
 
 pub fn decode_response_line(line: &str) -> Result<Response, IpcError> {
@@ -170,9 +174,7 @@ fn peer_uid(stream: &UnixStream) -> Result<u32, IpcError> {
 fn read_line_bounded(stream: &UnixStream) -> Result<String, IpcError> {
     let reader = BufReader::new(stream.try_clone()?);
     let mut line = String::new();
-    let n = reader
-        .take((MAX_LINE + 2) as u64)
-        .read_line(&mut line)?;
+    let n = reader.take((MAX_LINE + 2) as u64).read_line(&mut line)?;
     if n > MAX_LINE + 1 || !line.ends_with('\n') {
         return Err(IpcError::TooLarge);
     }

@@ -3,7 +3,9 @@
 use crate::config::HistoryConfig;
 use crate::hash::content_hash;
 use crate::types::{ClipboardPayload, ContentType, Item, ItemId, ItemSummary};
-use rusqlite::{params, Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior};
+use rusqlite::{
+    params, Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior,
+};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -79,11 +81,15 @@ impl Repository {
     }
 
     pub fn user_version(&self) -> Result<i64, StorageError> {
-        Ok(self.conn.query_row("PRAGMA user_version", [], |row| row.get(0))?)
+        Ok(self
+            .conn
+            .query_row("PRAGMA user_version", [], |row| row.get(0))?)
     }
 
     pub fn integrity_check(&self) -> Result<(), StorageError> {
-        let result: String = self.conn.query_row("PRAGMA integrity_check", [], |row| row.get(0))?;
+        let result: String = self
+            .conn
+            .query_row("PRAGMA integrity_check", [], |row| row.get(0))?;
         if result == "ok" {
             Ok(())
         } else {
@@ -124,7 +130,9 @@ impl Repository {
         };
 
         let outcome = (|| -> Result<Item, StorageError> {
-            let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let tx = self
+                .conn
+                .transaction_with_behavior(TransactionBehavior::Immediate)?;
             if let Some(rel) = &image_rel {
                 tx.execute(
                     "DELETE FROM pending_delete WHERE image_path = ?1",
@@ -172,7 +180,8 @@ impl Repository {
             };
             apply_quota(&tx, limits)?;
             tx.commit()?;
-            self.get(id)?.ok_or_else(|| StorageError::Corrupt("item inserido ausente".into()))
+            self.get(id)?
+                .ok_or_else(|| StorageError::Corrupt("item inserido ausente".into()))
         })();
 
         if outcome.is_err() {
@@ -245,10 +254,16 @@ impl Repository {
                 None => true,
             };
             let (preview, width, height) = match &item.content_type {
-                ContentType::Text => (preview_text(item.text_content.as_deref().unwrap_or("")), None, None),
+                ContentType::Text => (
+                    preview_text(item.text_content.as_deref().unwrap_or("")),
+                    None,
+                    None,
+                ),
                 ContentType::Image => {
                     let path = item.image_path.as_deref().map(|p| self.data_dir.join(p));
-                    let dims = path.as_deref().and_then(|p| fs::read(p).ok())
+                    let dims = path
+                        .as_deref()
+                        .and_then(|p| fs::read(p).ok())
                         .and_then(|bytes| png_dimensions(&bytes).ok());
                     let preview = match dims {
                         Some((w, h)) => format!("Imagem PNG · {w} × {h}"),
@@ -281,15 +296,24 @@ impl Repository {
         now_ms: i64,
     ) -> Result<Option<Item>, StorageError> {
         let outcome = (|| -> Result<Option<Item>, StorageError> {
-            let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let tx = self
+                .conn
+                .transaction_with_behavior(TransactionBehavior::Immediate)?;
             let exists: Option<i64> = tx
-                .query_row("SELECT is_pinned FROM clipboard_items WHERE id = ?1", params![id], |r| r.get(0))
+                .query_row(
+                    "SELECT is_pinned FROM clipboard_items WHERE id = ?1",
+                    params![id],
+                    |r| r.get(0),
+                )
                 .optional()?;
             if exists.is_none() {
                 return Ok(None);
             }
             if pinned {
-                tx.execute("UPDATE clipboard_items SET is_pinned = 1 WHERE id = ?1", params![id])?;
+                tx.execute(
+                    "UPDATE clipboard_items SET is_pinned = 1 WHERE id = ?1",
+                    params![id],
+                )?;
             } else {
                 let seq = Self::next_use_seq_tx(&tx)?;
                 tx.execute(
@@ -307,7 +331,9 @@ impl Repository {
     }
 
     pub fn touch(&mut self, id: ItemId, now_ms: i64) -> Result<Option<Item>, StorageError> {
-        let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let seq = Self::next_use_seq_tx(&tx)?;
         let changed = tx.execute(
             "UPDATE clipboard_items SET use_seq = ?1, last_used_at = ?2 WHERE id = ?3",
@@ -322,7 +348,9 @@ impl Repository {
 
     pub fn delete(&mut self, id: ItemId) -> Result<bool, StorageError> {
         let outcome = (|| -> Result<bool, StorageError> {
-            let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let tx = self
+                .conn
+                .transaction_with_behavior(TransactionBehavior::Immediate)?;
             let existing: Option<Option<String>> = tx
                 .query_row(
                     "SELECT image_path FROM clipboard_items WHERE id = ?1",
@@ -349,8 +377,13 @@ impl Repository {
     }
 
     pub fn clear_recent(&mut self) -> Result<(), StorageError> {
-        let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        queue_deletions(&tx, "SELECT image_path FROM clipboard_items WHERE is_pinned = 0 AND image_path IS NOT NULL")?;
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        queue_deletions(
+            &tx,
+            "SELECT image_path FROM clipboard_items WHERE is_pinned = 0 AND image_path IS NOT NULL",
+        )?;
         tx.execute("DELETE FROM clipboard_items WHERE is_pinned = 0", [])?;
         tx.commit()?;
         self.process_pending_delete()?;
@@ -359,8 +392,13 @@ impl Repository {
     }
 
     pub fn clear_all(&mut self) -> Result<(), StorageError> {
-        let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        queue_deletions(&tx, "SELECT image_path FROM clipboard_items WHERE image_path IS NOT NULL")?;
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        queue_deletions(
+            &tx,
+            "SELECT image_path FROM clipboard_items WHERE image_path IS NOT NULL",
+        )?;
         tx.execute("DELETE FROM clipboard_items", [])?;
         tx.commit()?;
         self.process_pending_delete()?;
@@ -432,18 +470,25 @@ impl Repository {
 
     fn process_pending_delete(&self) -> Result<(), StorageError> {
         let mut stmt = self.conn.prepare("SELECT image_path FROM pending_delete")?;
-        let paths: Vec<String> = stmt.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
+        let paths: Vec<String> = stmt
+            .query_map([], |r| r.get(0))?
+            .collect::<Result<_, _>>()?;
         for rel in paths {
             if self.is_referenced_in_items(&rel)? {
                 continue;
             }
             let full = self.data_dir.join(&rel);
             if let Ok(meta) = fs::symlink_metadata(&full) {
-                if rel.starts_with("images/") && (meta.file_type().is_file() || meta.file_type().is_symlink()) {
+                if rel.starts_with("images/")
+                    && (meta.file_type().is_file() || meta.file_type().is_symlink())
+                {
                     fs::remove_file(&full)?;
                 }
             }
-            self.conn.execute("DELETE FROM pending_delete WHERE image_path = ?1", params![rel])?;
+            self.conn.execute(
+                "DELETE FROM pending_delete WHERE image_path = ?1",
+                params![rel],
+            )?;
         }
         Ok(())
     }
@@ -473,7 +518,9 @@ impl Repository {
             } else if meta.file_type().is_file() {
                 return Ok(());
             } else {
-                return Err(StorageError::InvalidPng("destino não é arquivo regular".into()));
+                return Err(StorageError::InvalidPng(
+                    "destino não é arquivo regular".into(),
+                ));
             }
         }
         let seq = self.tmp_seq.fetch_add(1, Ordering::Relaxed);
@@ -516,9 +563,7 @@ fn png_dimensions(bytes: &[u8]) -> Result<(u32, u32), StorageError> {
     if bytes.len() < 24 || &bytes[..8] != SIGNATURE {
         return Err(StorageError::InvalidPng("assinatura ausente".into()));
     }
-    if u32::from_be_bytes(bytes[8..12].try_into().unwrap()) != 13
-        || &bytes[12..16] != b"IHDR"
-    {
+    if u32::from_be_bytes(bytes[8..12].try_into().unwrap()) != 13 || &bytes[12..16] != b"IHDR" {
         return Err(StorageError::InvalidPng("chunk IHDR ausente".into()));
     }
     let width = u32::from_be_bytes(bytes[16..20].try_into().unwrap());
@@ -529,7 +574,10 @@ fn png_dimensions(bytes: &[u8]) -> Result<(u32, u32), StorageError> {
     Ok((width, height))
 }
 
-fn validate_payload(payload: &ClipboardPayload, limits: &HistoryConfig) -> Result<(), StorageError> {
+fn validate_payload(
+    payload: &ClipboardPayload,
+    limits: &HistoryConfig,
+) -> Result<(), StorageError> {
     match payload {
         ClipboardPayload::Text(text) => {
             if text.len() > limits.max_text_bytes {
@@ -540,7 +588,11 @@ fn validate_payload(payload: &ClipboardPayload, limits: &HistoryConfig) -> Resul
                 )));
             }
         }
-        ClipboardPayload::Image { bytes, width, height } => {
+        ClipboardPayload::Image {
+            bytes,
+            width,
+            height,
+        } => {
             if bytes.len() > limits.max_png_bytes {
                 return Err(StorageError::LimitExceeded(format!(
                     "PNG {} bytes > {}",
@@ -550,7 +602,9 @@ fn validate_payload(payload: &ClipboardPayload, limits: &HistoryConfig) -> Resul
             }
             let (w, h) = png_dimensions(bytes)?;
             if (w, h) != (*width, *height) {
-                return Err(StorageError::InvalidPng("dimensões informadas divergem do IHDR".into()));
+                return Err(StorageError::InvalidPng(
+                    "dimensões informadas divergem do IHDR".into(),
+                ));
             }
             if u64::from(w) * u64::from(h) > limits.max_pixels {
                 return Err(StorageError::LimitExceeded(format!(
@@ -570,7 +624,9 @@ fn apply_quota(tx: &Transaction<'_>, limits: &HistoryConfig) -> Result<(), Stora
          WHERE is_pinned = 0 ORDER BY use_seq DESC LIMIT -1 OFFSET ?1",
     )?;
     let candidates: Vec<(ItemId, Option<String>)> = stmt
-        .query_map(params![limits.max_recent], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .query_map(params![limits.max_recent], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })?
         .collect::<Result<_, _>>()?;
     for (id, image_path) in candidates {
         if let Some(rel) = image_path {
@@ -586,7 +642,9 @@ fn apply_quota(tx: &Transaction<'_>, limits: &HistoryConfig) -> Result<(), Stora
 
 fn queue_deletions(tx: &Transaction<'_>, sql: &str) -> Result<usize, StorageError> {
     let mut stmt = tx.prepare(sql)?;
-    let paths: Vec<String> = stmt.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
+    let paths: Vec<String> = stmt
+        .query_map([], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
     let count = paths.len();
     for rel in paths {
         tx.execute(
@@ -599,7 +657,9 @@ fn queue_deletions(tx: &Transaction<'_>, sql: &str) -> Result<usize, StorageErro
 
 fn is_generated_name(name: &str) -> bool {
     if name.len() == 68 && name.ends_with(".png") {
-        return name[..64].bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+        return name[..64]
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
     }
     if let Some(rest) = name.strip_prefix(".tmp-") {
         return !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');

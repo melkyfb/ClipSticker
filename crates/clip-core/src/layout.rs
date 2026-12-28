@@ -43,7 +43,13 @@ pub fn compute_panel_position(
     let Some(anchor) = anchor else {
         let x = m + (max_w - w) / 2;
         let y = m + (max_h - h) / 2;
-        return PanelPlacement { x, y, width: w, height: h, overlaps_anchor: false };
+        return PanelPlacement {
+            x,
+            y,
+            width: w,
+            height: h,
+            overlaps_anchor: false,
+        };
     };
 
     let a = anchor.rect;
@@ -52,10 +58,22 @@ pub fn compute_panel_position(
     let above = a.y - h - 12;
 
     if below >= m && below + h <= h_area - m {
-        return PanelPlacement { x: left, y: below, width: w, height: h, overlaps_anchor: false };
+        return PanelPlacement {
+            x: left,
+            y: below,
+            width: w,
+            height: h,
+            overlaps_anchor: false,
+        };
     }
     if above >= m && above + h <= h_area - m {
-        return PanelPlacement { x: left, y: above, width: w, height: h, overlaps_anchor: false };
+        return PanelPlacement {
+            x: left,
+            y: above,
+            width: w,
+            height: h,
+            overlaps_anchor: false,
+        };
     }
 
     let a_right = a.x + a.width as i32;
@@ -68,5 +86,11 @@ pub fn compute_panel_position(
     };
     let side_y = clamp(a.y - (h - a.height as i32) / 2, m, h_area - h - m);
     let overlapping = overlaps(side_x, side_y, w, h, &a);
-    PanelPlacement { x: side_x, y: side_y, width: w, height: h, overlaps_anchor: overlapping }
+    PanelPlacement {
+        x: side_x,
+        y: side_y,
+        width: w,
+        height: h,
+        overlaps_anchor: overlapping,
+    }
 }

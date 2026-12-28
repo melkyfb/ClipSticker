@@ -33,13 +33,21 @@ fn hash_distinguishes_content_type_for_identical_bytes() {
 
 #[test]
 fn hash_preserves_spaces_and_line_breaks() {
-    assert_ne!(content_hash(ContentType::Text, b"a "), content_hash(ContentType::Text, b"a"));
-    assert_ne!(content_hash(ContentType::Text, b"a\nb"), content_hash(ContentType::Text, b"a b"));
+    assert_ne!(
+        content_hash(ContentType::Text, b"a "),
+        content_hash(ContentType::Text, b"a")
+    );
+    assert_ne!(
+        content_hash(ContentType::Text, b"a\nb"),
+        content_hash(ContentType::Text, b"a b")
+    );
 }
 
 #[test]
 fn hash_is_lowercase_64_char_hex() {
     let hash = content_hash(ContentType::Text, b"");
     assert_eq!(hash.len(), 64);
-    assert!(hash.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)));
+    assert!(hash
+        .bytes()
+        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)));
 }

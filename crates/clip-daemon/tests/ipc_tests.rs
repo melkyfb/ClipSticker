@@ -12,7 +12,11 @@ fn uid() -> u32 {
 
 #[test]
 fn encode_and_decode_match_rfc_examples() {
-    let req = Request { v: 1, id: 7, op: Op::Toggle };
+    let req = Request {
+        v: 1,
+        id: 7,
+        op: Op::Toggle,
+    };
     let line = encode(&req);
     assert_eq!(line, r#"{"v":1,"id":7,"op":"toggle"}"#);
     assert_eq!(decode_line(&line).unwrap(), req);
@@ -34,16 +38,25 @@ fn all_ops_roundtrip() {
         (Op::ClearAll, "clear_all"),
     ] {
         let req = Request { v: 1, id: 1, op };
-        assert_eq!(encode(&req), format!(r#"{{"v":1,"id":1,"op":"{expected}"}}"#));
+        assert_eq!(
+            encode(&req),
+            format!(r#"{{"v":1,"id":1,"op":"{expected}"}}"#)
+        );
         assert_eq!(decode_line(&encode(&req)).unwrap(), req);
     }
 }
 
 #[test]
 fn rejects_oversized_line_and_invalid_payloads() {
-    let big = format!(r#"{{"v":1,"id":1,"op":"toggle","pad":"{}"}}"#, "x".repeat(5000));
+    let big = format!(
+        r#"{{"v":1,"id":1,"op":"toggle","pad":"{}"}}"#,
+        "x".repeat(5000)
+    );
     assert!(matches!(decode_line(&big), Err(IpcError::TooLarge)));
-    assert!(matches!(decode_line("not-json"), Err(IpcError::InvalidJson(_))));
+    assert!(matches!(
+        decode_line("not-json"),
+        Err(IpcError::InvalidJson(_))
+    ));
     assert!(matches!(
         decode_line(r#"{"v":2,"id":7,"op":"toggle"}"#),
         Err(IpcError::UnsupportedVersion(_))
@@ -78,7 +91,8 @@ fn socket_path_is_inside_xdg_runtime_dir() {
 
 #[test]
 fn serve_once_enforces_peer_uid_and_answers_request() {
-    let dir = std::env::temp_dir().join(format!("clipsticker-ipc-{}-{}", uid(), std::process::id()));
+    let dir =
+        std::env::temp_dir().join(format!("clipsticker-ipc-{}-{}", uid(), std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("clipsticker");
@@ -95,42 +109,84 @@ fn serve_once_enforces_peer_uid_and_answers_request() {
             error: None,
         })
     });
-    let response = send_request(&path, &Request { v: 1, id: 7, op: Op::Toggle }).unwrap();
+    let response = send_request(
+        &path,
+        &Request {
+            v: 1,
+            id: 7,
+            op: Op::Toggle,
+        },
+    )
+    .unwrap();
     assert_eq!(response.state.as_deref(), Some("open"));
     assert_eq!(response.id, 7);
     server.join().unwrap().unwrap();
 
     let _ = std::fs::remove_file(&path);
     let listener = UnixListener::bind(&path).unwrap();
-    let server = thread::spawn(move || serve_once(&listener, expected + 1, |_| Response {
-        v: 1, id: 0, ok: false, state: None, status: None, error: None,
-    }));
-    let err = send_request(&path, &Request { v: 1, id: 8, op: Op::Status }).unwrap_err();
+    let server = thread::spawn(move || {
+        serve_once(&listener, expected + 1, |_| Response {
+            v: 1,
+            id: 0,
+            ok: false,
+            state: None,
+            status: None,
+            error: None,
+        })
+    });
+    let err = send_request(
+        &path,
+        &Request {
+            v: 1,
+            id: 8,
+            op: Op::Status,
+        },
+    )
+    .unwrap_err();
     assert!(
         matches!(err, IpcError::PeerUidMismatch)
             || matches!(&err, IpcError::Io(e) if e.kind() == std::io::ErrorKind::ConnectionReset),
         "{err:?}"
     );
-    assert!(matches!(server.join().unwrap(), Err(IpcError::PeerUidMismatch)));
+    assert!(matches!(
+        server.join().unwrap(),
+        Err(IpcError::PeerUidMismatch)
+    ));
 
     // O servidor também deve encerrar a conexão sem responder ao par não autorizado.
     let _ = std::fs::remove_file(&path);
     let listener = UnixListener::bind(&path).unwrap();
-    let server = thread::spawn(move || serve_once(&listener, expected + 1, |_| panic!("não deve tratar")));
+    let server =
+        thread::spawn(move || serve_once(&listener, expected + 1, |_| panic!("não deve tratar")));
     let mut stream = UnixStream::connect(&path).unwrap();
     use std::io::Write;
-    let _ = writeln!(stream, "{}", encode(&Request { v: 1, id: 9, op: Op::Status }));
+    let _ = writeln!(
+        stream,
+        "{}",
+        encode(&Request {
+            v: 1,
+            id: 9,
+            op: Op::Status
+        })
+    );
     let mut line = String::new();
     let n = BufReader::new(&stream).read_line(&mut line).unwrap_or(0);
     assert_eq!(n, 0);
     assert!(line.is_empty());
-    assert!(matches!(server.join().unwrap(), Err(IpcError::PeerUidMismatch)));
+    assert!(matches!(
+        server.join().unwrap(),
+        Err(IpcError::PeerUidMismatch)
+    ));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn serve_once_rejects_oversized_stream_line() {
-    let dir = std::env::temp_dir().join(format!("clipsticker-ipc-big-{}-{}", uid(), std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "clipsticker-ipc-big-{}-{}",
+        uid(),
+        std::process::id()
+    ));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("clipsticker");
@@ -145,7 +201,8 @@ fn serve_once_rejects_oversized_stream_line() {
 
 #[test]
 fn cli_status_without_daemon_fails_with_1_and_bad_arg_with_2() {
-    let dir = std::env::temp_dir().join(format!("clipsticker-cli-{}-{}", uid(), std::process::id()));
+    let dir =
+        std::env::temp_dir().join(format!("clipsticker-cli-{}-{}", uid(), std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let bin = env!("CARGO_BIN_EXE_clipsticker");

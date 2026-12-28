@@ -13,7 +13,10 @@ struct TempDir(PathBuf);
 impl TempDir {
     fn new(label: &str) -> Self {
         let n = SEQ.fetch_add(1, Ordering::Relaxed);
-        let path = PathBuf::from(format!("/tmp/opencode/clipsticker-db-{}-{label}-{n}", std::process::id()));
+        let path = PathBuf::from(format!(
+            "/tmp/opencode/clipsticker-db-{}-{label}-{n}",
+            std::process::id()
+        ));
         let _ = fs::remove_dir_all(&path);
         fs::create_dir_all(&path).unwrap();
         Self(path)
@@ -31,7 +34,10 @@ impl Drop for TempDir {
 }
 
 fn limits(max_recent: usize) -> HistoryConfig {
-    HistoryConfig { max_recent, ..HistoryConfig::default() }
+    HistoryConfig {
+        max_recent,
+        ..HistoryConfig::default()
+    }
 }
 
 fn text(s: &str) -> ClipboardPayload {
@@ -50,7 +56,11 @@ fn png(width: u32, height: u32, tag: u8) -> ClipboardPayload {
     bytes.extend_from_slice(&0u32.to_be_bytes());
     bytes.extend_from_slice(b"IEND");
     bytes.push(tag);
-    ClipboardPayload::Image { bytes, width, height }
+    ClipboardPayload::Image {
+        bytes,
+        width,
+        height,
+    }
 }
 
 fn stored_png(repo: &Repository, item: &Item) -> Vec<u8> {
@@ -65,7 +75,8 @@ fn migration_creates_schema_and_is_idempotent() {
     assert_eq!(repo.user_version().unwrap(), 1);
     assert!(dir.path().join("history.db").exists());
     assert!(dir.path().join("images").is_dir());
-    repo.insert_or_touch(&text("primeiro"), &limits(2), 1_000).unwrap();
+    repo.insert_or_touch(&text("primeiro"), &limits(2), 1_000)
+        .unwrap();
     drop(repo);
     let repo = Repository::open(dir.path()).unwrap();
     assert_eq!(repo.user_version().unwrap(), 1);
@@ -77,9 +88,17 @@ fn t01_utf8_accents_spaces_newlines_and_png_are_stored_intactly() {
     let dir = TempDir::new("t01");
     let mut repo = Repository::open(dir.path()).unwrap();
     let sample = "Rua das Flores, 42\nSão Paulo — SP\n  espaços preservados  ";
-    let item = repo.insert_or_touch(&text(sample), &limits(10), 1_000).unwrap();
-    assert_eq!(repo.get(item.id).unwrap().unwrap().text_content.as_deref(), Some(sample));
-    assert_eq!(item.content_hash, content_hash(ContentType::Text, sample.as_bytes()));
+    let item = repo
+        .insert_or_touch(&text(sample), &limits(10), 1_000)
+        .unwrap();
+    assert_eq!(
+        repo.get(item.id).unwrap().unwrap().text_content.as_deref(),
+        Some(sample)
+    );
+    assert_eq!(
+        item.content_hash,
+        content_hash(ContentType::Text, sample.as_bytes())
+    );
 
     let img = png(640, 480, 7);
     let img_item = repo.insert_or_touch(&img, &limits(10), 1_001).unwrap();
@@ -90,7 +109,12 @@ fn t01_utf8_accents_spaces_newlines_and_png_are_stored_intactly() {
         Some(format!("images/{}.png", img_item.content_hash).as_str())
     );
     assert_eq!(stored_png(&repo, &img_item), img.bytes());
-    let summary = repo.list().unwrap().into_iter().find(|i| i.id == img_item.id).unwrap();
+    let summary = repo
+        .list()
+        .unwrap()
+        .into_iter()
+        .find(|i| i.id == img_item.id)
+        .unwrap();
     assert_eq!((summary.width, summary.height), (Some(640), Some(480)));
 }
 
@@ -99,16 +123,29 @@ fn rf02_t02_dedup_and_quota_keep_c_a_after_restart() {
     let dir = TempDir::new("rf02");
     let mut repo = Repository::open(dir.path()).unwrap();
     let cfg = limits(2);
-    for (payload, now) in [(text("A"), 1), (text("B"), 2), (text("A"), 3), (text("C"), 4)] {
+    for (payload, now) in [
+        (text("A"), 1),
+        (text("B"), 2),
+        (text("A"), 3),
+        (text("C"), 4),
+    ] {
         repo.insert_or_touch(&payload, &cfg, now).unwrap();
     }
-    let contents: Vec<String> = repo.list().unwrap().into_iter()
-        .map(|s| s.preview).collect();
+    let contents: Vec<String> = repo
+        .list()
+        .unwrap()
+        .into_iter()
+        .map(|s| s.preview)
+        .collect();
     assert_eq!(contents, vec!["C", "A"]);
     drop(repo);
     let repo = Repository::open(dir.path()).unwrap();
-    let contents: Vec<String> = repo.list().unwrap().into_iter()
-        .map(|s| s.preview).collect();
+    let contents: Vec<String> = repo
+        .list()
+        .unwrap()
+        .into_iter()
+        .map(|s| s.preview)
+        .collect();
     assert_eq!(contents, vec!["C", "A"]);
 }
 
@@ -123,13 +160,21 @@ fn rf03_pinned_outside_quota_and_unpin_promotes_to_top() {
     let c = repo.insert_or_touch(&text("C"), &cfg, 4).unwrap();
     let d = repo.insert_or_touch(&text("D"), &cfg, 5).unwrap();
     assert_eq!(
-        repo.list().unwrap().iter().map(|i| i.preview.as_str()).collect::<Vec<_>>(),
+        repo.list()
+            .unwrap()
+            .iter()
+            .map(|i| i.preview.as_str())
+            .collect::<Vec<_>>(),
         vec!["A", "D", "C"]
     );
     let seq_before = repo.get(a.id).unwrap().unwrap().use_seq;
     repo.set_pinned(a.id, false, &cfg, 6).unwrap();
     assert_eq!(
-        repo.list().unwrap().iter().map(|i| i.preview.as_str()).collect::<Vec<_>>(),
+        repo.list()
+            .unwrap()
+            .iter()
+            .map(|i| i.preview.as_str())
+            .collect::<Vec<_>>(),
         vec!["A", "D"]
     );
     assert!(repo.get(a.id).unwrap().unwrap().use_seq > seq_before);
@@ -221,7 +266,10 @@ fn reconcile_removes_orphans_and_temp_files_but_rejects_symlinks() {
     std::os::unix::fs::symlink("/etc/passwd", &symlink).unwrap();
 
     repo.reconcile_files().unwrap();
-    assert!(dir.path().join(live.image_path.as_deref().unwrap()).exists());
+    assert!(dir
+        .path()
+        .join(live.image_path.as_deref().unwrap())
+        .exists());
     assert!(!orphan.exists());
     assert!(!tmp.exists());
     assert!(!symlink.exists());
@@ -236,7 +284,15 @@ fn missing_png_marks_item_unavailable_and_allows_removal() {
     fs::remove_file(dir.path().join(item.image_path.as_deref().unwrap())).unwrap();
     let reloaded = Repository::open(dir.path()).unwrap();
     assert!(!reloaded.get(item.id).unwrap().unwrap().available);
-    assert!(!reloaded.list().unwrap().iter().find(|i| i.id == item.id).unwrap().available);
+    assert!(
+        !reloaded
+            .list()
+            .unwrap()
+            .iter()
+            .find(|i| i.id == item.id)
+            .unwrap()
+            .available
+    );
 }
 
 #[test]
@@ -251,7 +307,17 @@ fn limits_and_invalid_png_are_rejected_without_mutating_history() {
     };
     assert!(repo.insert_or_touch(&text("abcde"), &cfg, 1).is_err());
     assert!(repo.insert_or_touch(&png(11, 10, 1), &cfg, 2).is_err());
-    assert!(repo.insert_or_touch(&ClipboardPayload::Image { bytes: b"not png".to_vec(), width: 1, height: 1 }, &cfg, 3).is_err());
+    assert!(repo
+        .insert_or_touch(
+            &ClipboardPayload::Image {
+                bytes: b"not png".to_vec(),
+                width: 1,
+                height: 1
+            },
+            &cfg,
+            3
+        )
+        .is_err());
     assert_eq!(repo.counts().unwrap(), (0, 0));
     repo.insert_or_touch(&text("ok"), &cfg, 4).unwrap();
     assert_eq!(repo.counts().unwrap(), (0, 1));
@@ -261,16 +327,37 @@ fn limits_and_invalid_png_are_rejected_without_mutating_history() {
 fn permissions_are_owner_only() {
     let dir = TempDir::new("perms");
     let mut repo = Repository::open(dir.path()).unwrap();
-    repo.insert_or_touch(&text("segredo"), &limits(5), 1).unwrap();
+    repo.insert_or_touch(&text("segredo"), &limits(5), 1)
+        .unwrap();
     repo.insert_or_touch(&png(8, 8, 4), &limits(5), 2).unwrap();
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        assert_eq!(fs::metadata(dir.path()).unwrap().permissions().mode() & 0o777, 0o700);
-        assert_eq!(fs::metadata(dir.path().join("images")).unwrap().permissions().mode() & 0o777, 0o700);
-        assert_eq!(fs::metadata(dir.path().join("history.db")).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(
+            fs::metadata(dir.path()).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
+        assert_eq!(
+            fs::metadata(dir.path().join("images"))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o700
+        );
+        assert_eq!(
+            fs::metadata(dir.path().join("history.db"))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o600
+        );
         for entry in fs::read_dir(dir.path().join("images")).unwrap() {
-            assert_eq!(entry.unwrap().metadata().unwrap().permissions().mode() & 0o777, 0o600);
+            assert_eq!(
+                entry.unwrap().metadata().unwrap().permissions().mode() & 0o777,
+                0o600
+            );
         }
     }
 }
@@ -279,7 +366,8 @@ fn permissions_are_owner_only() {
 fn integrity_check_detects_corruption_without_overwriting_original() {
     let dir = TempDir::new("corrupt");
     let mut repo = Repository::open(dir.path()).unwrap();
-    repo.insert_or_touch(&text("integro"), &limits(5), 1).unwrap();
+    repo.insert_or_touch(&text("integro"), &limits(5), 1)
+        .unwrap();
     drop(repo);
     let db = dir.path().join("history.db");
     fs::write(&db, b"SQLite format 3\0CORRUPTED").unwrap();

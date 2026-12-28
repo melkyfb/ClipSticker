@@ -23,7 +23,10 @@ fn item(id: i64, text: &str) -> Item {
 fn target(now_ms: i64) -> VerifiedTarget {
     use std::time::{SystemTime, UNIX_EPOCH};
     let now = if now_ms == 0 {
-        SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis() as i64
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as i64
     } else {
         now_ms
     };
@@ -43,7 +46,10 @@ fn offer_publish_produces_active_offer_id_and_records_publication() {
     ctrl.emit_offer(vec!["text/plain;charset=utf-8".into()], 1);
     let event = rx.try_recv().unwrap();
     match event {
-        ClipboardEvent::Offer { mime_types, generation } => {
+        ClipboardEvent::Offer {
+            mime_types,
+            generation,
+        } => {
             assert_eq!(mime_types, vec!["text/plain;charset=utf-8"]);
             assert_eq!(generation, 1);
         }
@@ -54,7 +60,10 @@ fn offer_publish_produces_active_offer_id_and_records_publication() {
     assert_eq!(published.0, ctrl.active_offer().unwrap().0);
     assert_eq!(ctrl.publications(), vec![published.clone()]);
     ctrl.emit_offer(vec!["text/plain;charset=utf-8".into()], 2);
-    assert!(matches!(rx.try_recv(), Ok(ClipboardEvent::Offer { generation: 2, .. })));
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(ClipboardEvent::Offer { generation: 2, .. })
+    ));
 }
 
 #[test]
@@ -103,8 +112,43 @@ fn all_backend_error_variants_can_be_injected() {
         ctrl.set_error(Some(expected.clone()));
         assert_eq!(backend.watch(tx.clone()).unwrap_err(), expected);
         assert_eq!(backend.publish(&item(1, "x")).unwrap_err(), expected);
-        assert_eq!(backend.paste(&target(0), Shortcut::ctrl_v()).unwrap_err(), expected);
+        assert_eq!(
+            backend.paste(&target(0), Shortcut::ctrl_v()).unwrap_err(),
+            expected
+        );
     }
+}
+
+#[test]
+fn read_returns_registered_payload_and_rejects_unknown_offer() {
+    use clip_backends::traits::ClipboardProvider;
+    use clip_core::types::ClipboardPayload;
+
+    let (mut backend, ctrl) = MockBackend::new();
+    let payload = ClipboardPayload::Text("conteúdo da oferta".into());
+    let offer = ctrl.emit_offer_with_payload(payload.clone(), 3);
+    assert_eq!(backend.read(&offer).unwrap(), payload);
+    assert_eq!(
+        backend
+            .read(&clip_core::types::OfferId("desconhecida".into()))
+            .unwrap_err(),
+        BackendError::InvalidOffer
+    );
+}
+
+#[test]
+fn read_current_returns_offer_id_and_payload_for_generation() {
+    use clip_backends::traits::ClipboardProvider;
+    use clip_core::types::ClipboardPayload;
+
+    let (mut backend, ctrl) = MockBackend::new();
+    let payload = ClipboardPayload::Text("geração 5".into());
+    let offer = ctrl.emit_offer_with_payload(payload.clone(), 5);
+    assert_eq!(backend.read_current(5).unwrap(), (offer, payload));
+    assert_eq!(
+        backend.read_current(6).unwrap_err(),
+        BackendError::InvalidOffer
+    );
 }
 
 #[test]
@@ -126,7 +170,11 @@ fn disconnect_clears_capabilities_and_reconnect_re_evaluates_them() {
     assert!(ctrl.active_offer().is_none());
     assert!(ctrl.verified_target().is_none());
 
-    let reduced = Capabilities { background_read: true, publish: true, ..Capabilities::default() };
+    let reduced = Capabilities {
+        background_read: true,
+        publish: true,
+        ..Capabilities::default()
+    };
     ctrl.reconnect(reduced);
     assert_eq!(backend.capabilities(), reduced);
 }

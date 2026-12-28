@@ -5,7 +5,11 @@ use clap::{Parser, Subcommand};
 use std::io::{self, Write};
 
 #[derive(Debug, Parser)]
-#[command(name = "clipsticker", version, about = "Gerenciador local de área de transferência")]
+#[command(
+    name = "clipsticker",
+    version,
+    about = "Gerenciador local de área de transferência"
+)]
 pub struct Cli {
     #[command(subcommand)]
     pub command: Command,
@@ -35,18 +39,27 @@ pub enum Command {
 /// Executa a CLI e devolve o código de saída: 0 sucesso, 1 falha operacional.
 pub fn run_cli(cli: Cli) -> i32 {
     match cli.command {
-        Command::Daemon => {
-            eprintln!("clipsticker: daemon ainda não disponível nesta versão de desenvolvimento");
-            1
-        }
-        Command::Clear { all: true, yes: false } => {
+        Command::Daemon => match crate::daemon::run_default_daemon() {
+            Ok(()) => 0,
+            Err(err) => {
+                eprintln!("clipsticker daemon: {err}");
+                1
+            }
+        },
+        Command::Clear {
+            all: true,
+            yes: false,
+        } => {
             if !confirm_clear_all() {
                 eprintln!("Operação cancelada.");
                 return 1;
             }
             dispatch(Op::ClearAll)
         }
-        Command::Clear { all: true, yes: true } => dispatch(Op::ClearAll),
+        Command::Clear {
+            all: true,
+            yes: true,
+        } => dispatch(Op::ClearAll),
         Command::Clear { all: false, .. } => dispatch(Op::Clear),
         Command::Toggle => dispatch(Op::Toggle),
         Command::Status => match dispatch_response(Op::Status) {
@@ -82,7 +95,10 @@ fn dispatch(op: Op) -> i32 {
             if resp.ok {
                 0
             } else {
-                eprintln!("clipsticker: {}", resp.error.unwrap_or_else(|| "falha".into()));
+                eprintln!(
+                    "clipsticker: {}",
+                    resp.error.unwrap_or_else(|| "falha".into())
+                );
                 1
             }
         }

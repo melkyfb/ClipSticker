@@ -1,5 +1,7 @@
 use clip_core::config::PrivacyConfig;
-use clip_core::policy::{default_selection, move_selection, selection_after_delete, should_capture};
+use clip_core::policy::{
+    default_selection, is_terminal, move_selection, selection_after_delete, should_capture,
+};
 use clip_core::types::{ContentType, ItemId, ItemSummary, UnknownSourcePolicy};
 
 fn summary(id: ItemId, pinned: bool) -> ItemSummary {
@@ -44,9 +46,23 @@ fn unknown_source_policy_controls_capture() {
 }
 
 #[test]
+fn terminal_detection_is_conservative() {
+    assert!(is_terminal("com.system76.CosmicTerm"));
+    assert!(is_terminal("org.gnome.Terminal"));
+    assert!(is_terminal("io.kitty"));
+    assert!(!is_terminal("org.mozilla.firefox"));
+    assert!(!is_terminal("org.example.Editor"));
+}
+
+#[test]
 fn default_selection_prefers_newest_recent_then_first_pinned() {
     assert_eq!(default_selection(&[]), None);
-    let items = vec![summary(1, true), summary(2, true), summary(3, false), summary(4, false)];
+    let items = vec![
+        summary(1, true),
+        summary(2, true),
+        summary(3, false),
+        summary(4, false),
+    ];
     assert_eq!(default_selection(&items), Some(3));
     let only_pinned = vec![summary(1, true), summary(2, true)];
     assert_eq!(default_selection(&only_pinned), Some(1));
@@ -67,10 +83,18 @@ fn arrow_navigation_traverses_both_sections_without_wrapping() {
 
 #[test]
 fn delete_selects_nearest_neighbour() {
-    let items = vec![summary(1, true), summary(2, false), summary(3, false), summary(4, false)];
+    let items = vec![
+        summary(1, true),
+        summary(2, false),
+        summary(3, false),
+        summary(4, false),
+    ];
     assert_eq!(selection_after_delete(&items, Some(3), 3), Some(4));
     assert_eq!(selection_after_delete(&items, Some(3), 2), Some(3));
     assert_eq!(selection_after_delete(&items, Some(4), 4), Some(3));
     assert_eq!(selection_after_delete(&items, Some(2), 1), Some(2));
-    assert_eq!(selection_after_delete(&[summary(7, false)], Some(7), 7), None);
+    assert_eq!(
+        selection_after_delete(&[summary(7, false)], Some(7), 7),
+        None
+    );
 }
