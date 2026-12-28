@@ -261,9 +261,11 @@ impl Repository {
                 ),
                 ContentType::Image => {
                     let path = item.image_path.as_deref().map(|p| self.data_dir.join(p));
+                    // Só o cabeçalho é lido: um PNG de 10 MiB não precisa ser
+                    // carregado inteiro para revelar suas dimensões.
                     let dims = path
                         .as_deref()
-                        .and_then(|p| fs::read(p).ok())
+                        .and_then(png_header)
                         .and_then(|bytes| png_dimensions(&bytes).ok());
                     let preview = match dims {
                         Some((w, h)) => format!("Imagem PNG · {w} × {h}"),
@@ -276,6 +278,10 @@ impl Repository {
                 id: item.id,
                 content_type: item.content_type,
                 preview,
+                image_path: match item.content_type {
+                    ContentType::Image => item.image_path.clone(),
+                    ContentType::Text => None,
+                },
                 width,
                 height,
                 is_pinned: item.is_pinned,
@@ -556,6 +562,15 @@ fn preview_text(text: &str) -> String {
         }
         None => first.to_string(),
     }
+}
+
+/// Lê apenas os bytes necessários para o chunk IHDR (24 bytes bastam).
+fn png_header(path: &Path) -> Option<Vec<u8>> {
+    use std::io::Read;
+    let mut file = fs::File::open(path).ok()?;
+    let mut head = vec![0u8; 24];
+    file.read_exact(&mut head).ok()?;
+    Some(head)
 }
 
 fn png_dimensions(bytes: &[u8]) -> Result<(u32, u32), StorageError> {

@@ -9,6 +9,7 @@ fn summary(id: ItemId, pinned: bool) -> ItemSummary {
         id,
         content_type: ContentType::Text,
         preview: format!("item {id}"),
+        image_path: None,
         width: None,
         height: None,
         is_pinned: pinned,

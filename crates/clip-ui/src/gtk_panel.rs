@@ -6,13 +6,14 @@
 //! [`crate::panel`] e [`crate::thumbnails`], testada sem GTK.
 
 use crate::panel::{hit_action, Hit, PanelState, RowAction};
+use crate::source::{DaemonSource, PanelSource, Row};
 use crate::thumbnails;
 use clip_core::types::{ContentType, ItemId, ItemSummary};
 use gtk::glib::Propagation;
 use gtk::prelude::*;
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 use std::cell::RefCell;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::rc::Rc;
 
 const PANEL_WIDTH: i32 = 360;
@@ -21,50 +22,6 @@ const THUMB_MAX_PIXELS: u32 = 16_000_000;
 const THUMB_BOX: i32 = 48;
 const MARGIN: i32 = 12;
 const PREVIEW_CHARS: usize = 28;
-
-/// Uma linha da lista: resumo do daemon e, quando aplicável, o PNG em disco.
-#[derive(Debug, Clone)]
-pub struct Row {
-    pub summary: ItemSummary,
-    pub image_path: Option<PathBuf>,
-}
-
-impl Row {
-    pub fn from_summary(summary: ItemSummary) -> Self {
-        Self {
-            summary,
-            image_path: None,
-        }
-    }
-
-    pub fn id(&self) -> ItemId {
-        self.summary.id
-    }
-}
-
-/// Fonte de resumos do painel. O painel nunca carrega conteúdo integral: a
-/// ativação envia o ID ao daemon.
-pub trait PanelSource {
-    fn rows(&self) -> Vec<Row>;
-}
-
-/// Fonte estática usada na partida e nos testes de sessão simulada.
-#[derive(Debug, Default, Clone)]
-pub struct StaticSource {
-    rows: Vec<Row>,
-}
-
-impl StaticSource {
-    pub fn new(rows: Vec<Row>) -> Self {
-        Self { rows }
-    }
-}
-
-impl PanelSource for StaticSource {
-    fn rows(&self) -> Vec<Row> {
-        self.rows.clone()
-    }
-}
 
 struct Inner {
     window: gtk::ApplicationWindow,
@@ -86,7 +43,7 @@ impl Panel {
     /// Constrói a superfície; `source` fornece os resumos exibidos.
     pub fn new(app: &gtk::Application, source: Box<dyn PanelSource>) -> Self {
         let window = gtk::ApplicationWindow::new(app);
-        window.set_title("ClipSticker");
+        window.set_title(Some("ClipSticker"));
         window.set_decorated(false);
         window.set_resizable(false);
         window.set_default_size(PANEL_WIDTH, PANEL_HEIGHT);
@@ -191,6 +148,9 @@ impl Panel {
 
     /// Aplica a ação de uma linha. Os botões da linha nunca chegam aqui como
     /// ativação: o clique é consumido no próprio botão.
+    ///
+    /// Fixar e remover são mutações do repositório no daemon; o estado local só
+    /// reflete o que o daemon confirmou.
     pub fn activate(&self, action: RowAction) {
         match action {
             RowAction::Activate(id) => {
@@ -198,8 +158,16 @@ impl Panel {
                 let _ = crate::ipc_ui::activate(id);
                 self.close();
             }
-            RowAction::TogglePin(id) => self.toggle_pin(id),
-            RowAction::Delete(id) => self.delete(id),
+            RowAction::TogglePin(id) => {
+                if crate::ipc_ui::pin(id).is_ok() {
+                    self.refresh();
+                }
+            }
+            RowAction::Delete(id) => {
+                if crate::ipc_ui::remove(id).is_ok() {
+                    self.refresh();
+                }
+            }
         }
     }
 
@@ -287,7 +255,7 @@ impl Panel {
         label.set_lines(2);
         label.set_ellipsize(gtk::pango::EllipsizeMode::End);
         label.set_hexpand(true);
-        label.set_name("clipsticker-preview");
+        label.add_css_class("clipsticker-preview");
         label.set_accessible_role(gtk::AccessibleRole::Label);
         box_.append(&label);
 
@@ -401,33 +369,39 @@ fn init_layer(window: &gtk::ApplicationWindow) {
 }
 
 /// Valida a miniatura fora da thread gráfica e devolve o resultado ao loop do
-/// GTK4 (RFC §03).
+/// GTK4 (RFC §03). A leitura e a verificação do PNG acontecem em thread própria;
+/// apenas a apresentação volta para a thread gráfica.
 fn load_thumbnail(path: PathBuf, image: gtk::Image) {
-    std::thread::spawn(move || {
-        let valid = std::fs::read(&path)
-            .ok()
-            .and_then(|bytes| thumbnails::decode_thumbnail(&bytes, THUMB_MAX_PIXELS).ok())
-            .is_some();
-        if !valid {
-            return;
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn({
+        let path = path.clone();
+        move || {
+            let valid = std::fs::read(&path)
+                .ok()
+                .and_then(|bytes| thumbnails::decode_thumbnail(&bytes, THUMB_MAX_PIXELS).ok())
+                .is_some();
+            let _ = tx.send(valid);
         }
-        let context = gtk::glib::MainContext::default();
-        context.invoke(move || {
-            image.set_from_file(Some(path.as_path()));
-        });
+    });
+
+    // O receptor roda na thread gráfica: `Image` não é `Send`, então a
+    // apresentação não pode acontecer fora daqui.
+    // O retorno `Break` remove a fonte do loop; não é preciso guardar o ID.
+    let _ = gtk::glib::timeout_add_local(std::time::Duration::from_millis(16), move || {
+        match rx.try_recv() {
+            Ok(true) => {
+                image.set_from_file(Some(path.as_path()));
+                gtk::glib::ControlFlow::Break
+            }
+            Ok(false) | Err(_) => gtk::glib::ControlFlow::Break,
+        }
     });
 }
 
-/// Caminho do PNG de um item no diretório de dados.
-pub fn image_path(data_dir: &Path, item: &ItemSummary) -> Option<PathBuf> {
-    match item.content_type {
-        ContentType::Image => Some(data_dir.join("images").join(format!("{}.png", item.id))),
-        ContentType::Text => None,
-    }
-}
-
-/// Abre a aplicação GTK4 com o painel.
+/// Abre a aplicação GTK4 com o painel ligado ao daemon da sessão.
 pub fn run(app: &gtk::Application) {
-    let panel = Panel::new(app, Box::new(StaticSource::default()));
+    let source = DaemonSource::new(DaemonSource::default_data_dir(), Vec::new());
+    let panel = Panel::new(app, Box::new(source));
+    panel.refresh();
     panel.window().present();
 }

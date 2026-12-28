@@ -35,6 +35,8 @@ pub struct DaemonConfig {
     pub config: Config,
     pub initial_config_error: Option<String>,
     pub backend: Box<dyn BackendSet + Send>,
+    /// Programa do painel iniciado quando o toggle abre (`None` desliga).
+    pub panel_command: Option<(PathBuf, Vec<String>)>,
 }
 
 enum DaemonMessage {
@@ -52,6 +54,7 @@ pub struct Daemon {
     listener: UnixListener,
     socket_path: PathBuf,
     commands: Receiver<DaemonMessage>,
+    panel_command: Option<(PathBuf, Vec<String>)>,
     _worker: thread::JoinHandle<()>,
 }
 
@@ -111,6 +114,7 @@ impl Daemon {
             listener,
             socket_path: cfg.socket_path,
             commands,
+            panel_command: cfg.panel_command,
             _worker: worker,
         })
     }
@@ -119,11 +123,17 @@ impl Daemon {
         &self.engine
     }
 
+    /// Processa um pedido sem o loop de eventos; usado por testes e pela CLI.
+    pub fn request(&mut self, req: Request) -> Response {
+        handle_request(&mut self.engine, req, self.panel_command.as_ref())
+    }
+
     pub fn run(&mut self) -> Result<(), DaemonError> {
         let Self {
             engine,
             listener,
             commands,
+            panel_command,
             ..
         } = self;
         let uid = ipc::current_uid();
@@ -131,7 +141,9 @@ impl Daemon {
             match commands.recv_timeout(Duration::from_millis(20)) {
                 Ok(msg) => handle_message(engine, msg),
                 Err(RecvTimeoutError::Timeout) => {
-                    match ipc::serve_once(listener, uid, |req| handle_request(engine, req)) {
+                    match ipc::serve_once(listener, uid, |req| {
+                        handle_request(engine, req, panel_command.as_ref())
+                    }) {
                         Ok(()) => {}
                         Err(IpcError::Io(err))
                             if matches!(
@@ -161,7 +173,22 @@ fn handle_message(engine: &mut Engine, msg: DaemonMessage) {
     }
 }
 
-fn handle_request(engine: &mut Engine, req: Request) -> Response {
+/// Inicia o painel como processo separado quando o toggle abre (RFC §03).
+fn spawn_panel(panel: Option<&(PathBuf, Vec<String>)>) {
+    let Some((program, args)) = panel else {
+        return;
+    };
+    match std::process::Command::new(program).args(args).spawn() {
+        Ok(_child) => {}
+        Err(err) => eprintln!("clipsticker: painel não iniciado ({err})"),
+    }
+}
+
+fn handle_request(
+    engine: &mut Engine,
+    req: Request,
+    panel: Option<&(PathBuf, Vec<String>)>,
+) -> Response {
     let base = |ok: bool,
                 state: Option<String>,
                 status: Option<clip_core::types::Status>,
@@ -177,13 +204,18 @@ fn handle_request(engine: &mut Engine, req: Request) -> Response {
     };
     match req.op {
         Op::Toggle => match engine.toggle() {
-            EngineResponse::State { open } => base(
-                true,
-                Some(if open { "open" } else { "closed" }.into()),
-                None,
-                None,
-                None,
-            ),
+            EngineResponse::State { open } => {
+                if open {
+                    spawn_panel(panel);
+                }
+                base(
+                    true,
+                    Some(if open { "open" } else { "closed" }.into()),
+                    None,
+                    None,
+                    None,
+                )
+            }
             EngineResponse::Error(err) => base(false, None, None, None, Some(err)),
             _ => base(false, None, None, None, Some("resposta inesperada".into())),
         },
@@ -206,8 +238,15 @@ fn handle_request(engine: &mut Engine, req: Request) -> Response {
             EngineResponse::Error(err) => base(false, None, None, None, Some(err)),
             _ => base(false, None, None, None, Some("resposta inesperada".into())),
         },
-        // A lista traz apenas resumos; o conteúdo integral fica no repositório.
-        Op::List => base(true, None, None, Some(engine.summaries()), None),
+        // A lista traz apenas resumos limitados; o conteúdo integral fica no
+        // repositório e a resposta precisa caber no limite de 4 KiB.
+        Op::List => base(
+            true,
+            None,
+            None,
+            Some(crate::state::fit_list(&engine.summaries(), 3_000)),
+            None,
+        ),
         Op::Activate => match req.item {
             Some(id) => match engine.activate(id, engine.generation()) {
                 EngineResponse::Published { .. } => {
@@ -217,6 +256,23 @@ fn handle_request(engine: &mut Engine, req: Request) -> Response {
                 _ => base(false, None, None, None, Some("resposta inesperada".into())),
             },
             None => base(false, None, None, None, Some("activate exige item".into())),
+        },
+        // Fixar e remover são mutações do repositório: o painel apenas pede.
+        Op::Pin => match req.item {
+            Some(id) => match engine.toggle_pin(id) {
+                EngineResponse::State { .. } => base(true, Some("pinned".into()), None, None, None),
+                EngineResponse::Error(err) => base(false, None, None, None, Some(err)),
+                _ => base(false, None, None, None, Some("resposta inesperada".into())),
+            },
+            None => base(false, None, None, None, Some("pin exige item".into())),
+        },
+        Op::Delete => match req.item {
+            Some(id) => match engine.remove(id) {
+                EngineResponse::Cleared => base(true, Some("deleted".into()), None, None, None),
+                EngineResponse::Error(err) => base(false, None, None, None, Some(err)),
+                _ => base(false, None, None, None, Some("resposta inesperada".into())),
+            },
+            None => base(false, None, None, None, Some("delete exige item".into())),
         },
     }
 }
@@ -253,16 +309,30 @@ pub fn run_default_daemon() -> Result<(), DaemonError> {
     };
 
     // Até a integração do adaptador Wayland/COSMIC, nenhuma capacidade é
-    // reivindicada: o daemon não auto-cola nem atribui capacidades não provadas.
+    // reivindicada: o daemon não captura, não publica e não auto-cola.
     let (backend, ctrl) = clip_backends::mock::MockBackend::new();
     ctrl.reconnect(Capabilities::default());
 
-    eprintln!("clipsticker {VERSION}: daemon iniciado");
+    eprintln!(
+        "clipsticker {VERSION}: daemon iniciado com backend simulado — \
+         nesta build o daemon não captura nem publica conteúdo"
+    );
     run_daemon(DaemonConfig {
         data_dir,
         socket_path: ipc::socket_path(),
         config,
         initial_config_error,
         backend: Box::new(backend),
+        panel_command: default_panel_command(),
     })
+}
+
+/// Comando do painel: `CLIPSTICKER_PANEL` ou o binário irmão `clipsticker-panel`.
+fn default_panel_command() -> Option<(PathBuf, Vec<String>)> {
+    if let Some(program) = std::env::var_os("CLIPSTICKER_PANEL") {
+        return Some((PathBuf::from(program), Vec::new()));
+    }
+    let exe = std::env::current_exe().ok()?;
+    let panel = exe.with_file_name("clipsticker-panel");
+    panel.exists().then_some((panel, Vec::new()))
 }

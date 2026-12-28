@@ -14,6 +14,7 @@ fn summary(id: ItemId, preview: &str, pinned: bool, use_seq: i64) -> ItemSummary
         id,
         content_type: ContentType::Text,
         preview: preview.into(),
+        image_path: None,
         width: None,
         height: None,
         is_pinned: pinned,
@@ -273,4 +274,41 @@ fn op_helpers_build_requests_without_content() {
     // O painel nunca carrega conteúdo integral: apenas resumos.
     assert_eq!(state.ids(), vec![1]);
     assert_eq!(state.summaries().len(), 1);
+}
+
+#[test]
+fn daemon_source_turns_summaries_into_rows_with_image_paths() {
+    use clip_ui::source::{DaemonSource, PanelSource};
+
+    let dir = std::env::temp_dir().join(format!("clipsticker-source-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+
+    // Socket inexistente: a fonte cai no resumo local sem tocar o daemon da sessão.
+    let source = DaemonSource::with_socket(
+        dir.clone(),
+        dir.join("ausente"),
+        vec![summary(1, "a", false, 1)],
+    );
+    let rows = source.rows();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].id(), 1);
+    assert_eq!(rows[0].image_path, None, "texto não tem miniatura");
+
+    let image = ItemSummary {
+        content_type: ContentType::Image,
+        preview: "Imagem PNG · 8 × 8".into(),
+        image_path: Some("images/abc.png".into()),
+        width: Some(8),
+        height: Some(8),
+        ..summary(2, "Imagem PNG", false, 2)
+    };
+    let source = DaemonSource::with_socket(dir.clone(), dir.join("ausente"), vec![image]);
+    let rows = source.rows();
+    assert_eq!(
+        rows[0].image_path.as_deref(),
+        Some(dir.join("images/abc.png").as_path()),
+        "a miniatura usa o caminho gravado pelo repositório"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
 }

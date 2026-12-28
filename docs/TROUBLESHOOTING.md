@@ -44,9 +44,12 @@ privacidade é ignorada silenciosamente.
 
 ## Limitações conhecidas desta versão
 
+- **O daemon publicado não captura.** Ele roda com o adaptador simulado: atende CLI e
+  IPC, mas não lê nem publica conteúdo. Se o painel abrir vazio, essa é a causa.
 - O adaptador Wayland/COSMIC classifica capacidades, mas a leitura e a publicação
-  vivas dependem de uma sessão com compositor; o daemon roda com o adaptador
-  simulado até essa ligação.
+  vivas dependem de uma sessão com compositor.
+- O posicionamento por âncora (caret/ponteiro) não está ligado à superfície: o painel
+  usa ancoragem fixa do layer-shell.
 - Não há medição de abertura: a meta de `p95 < 50 ms` está em
   [TEST-PLAN.md](TEST-PLAN.md).
 - Excluir do histórico não limpa o clipboard atual nem backups de outros programas.

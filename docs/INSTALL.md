@@ -39,9 +39,17 @@ Binários em `target/release/`. O workspace usa `default-members`, então
 ## Executar
 
 ```sh
+cargo build --release -p clip-ui --features gtk-panel --bin clipsticker-panel
 ./target/release/clipsticker daemon      # instância única da sessão
 ./target/release/clipsticker status      # versão, capacidades, pausa e contagens
 ```
+
+Compile o painel **antes** de subir o daemon: o `toggle` abre inicia o binário irmão
+`clipsticker-panel` quando ele existe (ou o definido em `CLIPSTICKER_PANEL`). Sem o
+binário, o toggle muda o estado do daemon e nada é exibido.
+
+> O daemon publicado roda com o adaptador **simulado**: ele atende CLI e IPC, mas não
+> captura nem publica conteúdo. Veja as limitações no README.
 
 O socket fica em `$XDG_RUNTIME_DIR/clipsticker` (diretório `0700`, socket `0600`) e o
 histórico em `$XDG_DATA_HOME/clipsticker` (padrão `~/.local/share/clipsticker`).

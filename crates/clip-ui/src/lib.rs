@@ -7,6 +7,7 @@
 
 pub mod ipc_ui;
 pub mod panel;
+pub mod source;
 pub mod thumbnails;
 
 #[cfg(feature = "gtk-panel")]

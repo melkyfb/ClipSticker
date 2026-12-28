@@ -435,3 +435,174 @@ fn missing_png_item_is_not_activated() {
         EngineResponse::Error(_)
     ));
 }
+
+#[test]
+fn list_payload_is_bounded_to_fit_the_4kib_protocol_limit() {
+    // 40 itens com textos longos: o painel precisa de uma lista que caiba no
+    // limite de 4 KiB do protocolo, em vez de uma resposta descartada.
+    let long = "linha muito longa ".repeat(40);
+    let items: Vec<clip_core::types::ItemSummary> = (0..40i64)
+        .map(|i| clip_core::types::ItemSummary {
+            id: i,
+            content_type: clip_core::types::ContentType::Text,
+            preview: format!("{long}\n{long}"),
+            image_path: None,
+            width: None,
+            height: None,
+            is_pinned: i < 5,
+            created_at: 1,
+            last_used_at: 1,
+            use_seq: i,
+            available: true,
+        })
+        .collect();
+
+    let bounded = clip_daemon::state::fit_list(&items, 3_000);
+    assert!(!bounded.is_empty(), "a lista não pode virar vazia");
+    let encoded = serde_json::to_string(&bounded).unwrap();
+    assert!(
+        encoded.len() <= 3_000,
+        "lista com {} bytes ainda excede o orçamento",
+        encoded.len()
+    );
+    assert!(
+        bounded.iter().all(|s| s.preview.len() <= 256),
+        "prévias precisam ser truncadas para caber"
+    );
+    // Itens fixados vêm primeiro e são preservados antes dos recentes.
+    assert!(bounded.first().unwrap().is_pinned);
+}
+
+#[test]
+fn pin_and_delete_persist_through_the_engine() {
+    let dir = TempDir::new("persist");
+    let (mut eng, ctrl) = engine(&dir, config());
+    let gen = eng.generation();
+    let offer = ctrl.emit_offer_with_payload(text("trecho fixável"), gen);
+    let EngineResponse::Captured { id, .. } =
+        eng.handle_capture(offer, text("trecho fixável"), Some("org.example.A"), gen)
+    else {
+        panic!("captura esperada")
+    };
+
+    // Fixar e remover são mutações do repositório, não do painel.
+    assert!(matches!(eng.pin(id, true), EngineResponse::State { .. }));
+    drop(eng);
+
+    let repo = Repository::open(dir.path()).unwrap();
+    let stored = repo.get(id).unwrap().expect("item presente");
+    assert!(stored.is_pinned, "fixação precisa sobreviver ao painel");
+    drop(repo);
+
+    let (mut eng, ctrl) = engine(&dir, config());
+    let gen = eng.generation();
+    let offer = ctrl.emit_offer_with_payload(text("outro"), gen);
+    let EngineResponse::Captured { id: other, .. } =
+        eng.handle_capture(offer, text("outro"), Some("org.example.A"), gen)
+    else {
+        panic!("captura esperada")
+    };
+    assert!(matches!(eng.remove(other), EngineResponse::Cleared));
+    drop(eng);
+
+    let repo = Repository::open(dir.path()).unwrap();
+    assert!(repo.get(other).unwrap().is_none());
+    assert!(repo.get(id).unwrap().is_some());
+}
+
+#[test]
+fn pause_survives_a_restart() {
+    let dir = TempDir::new("pause-persist");
+    let (eng, _ctrl) = engine(&dir, config());
+    let mut eng = eng;
+    eng.set_paused(true);
+    assert!(eng.is_paused());
+    drop(eng);
+
+    // RFC §08: pausa visível e persistente entre reinícios.
+    let (eng, _ctrl) = engine(&dir, config());
+    assert!(
+        eng.is_paused(),
+        "retomar sem pedir não pode voltar a capturar"
+    );
+}
+
+#[test]
+fn capture_dropped_by_privacy_is_explained_in_status() {
+    let dir = TempDir::new("filter-explained");
+    let mut cfg = config();
+    cfg.privacy.ignored_app_ids = vec!["com.example.Vault".into()];
+    let (mut eng, _ctrl) = engine(&dir, cfg);
+
+    // Origem ignorada: nada é gravado, mas o status explica o descarte.
+    let response = eng.handle_capture(
+        clip_core::types::OfferId("eco".into()),
+        ClipboardPayload::Text("segredo".into()),
+        Some("com.example.Vault"),
+        eng.generation(),
+    );
+    assert_eq!(response, EngineResponse::Ignored);
+    assert_eq!(
+        eng.status().last_error_class.as_deref(),
+        Some("FilteredSource"),
+        "o descarte por política não pode ser silencioso"
+    );
+
+    // Origem desconhecida com filtros ativos também é explicada.
+    let response = eng.handle_capture(
+        clip_core::types::OfferId("outro".into()),
+        ClipboardPayload::Text("texto".into()),
+        None,
+        eng.generation(),
+    );
+    assert_eq!(response, EngineResponse::Ignored);
+    assert_eq!(
+        eng.status().last_error_class.as_deref(),
+        Some("FilteredUnknownSource")
+    );
+}
+
+#[test]
+fn toggle_open_spawns_the_panel_and_toggle_close_does_not() {
+    let dir = TempDir::new("panel-spawn");
+    let marker = dir.path().join("painel-abriu");
+    let (backend, _ctrl) = MockBackend::new();
+    let cfg = clip_daemon::daemon::DaemonConfig {
+        data_dir: dir.path().to_path_buf(),
+        socket_path: dir.path().join("runtime").join("clipsticker"),
+        config: config(),
+        initial_config_error: None,
+        backend: Box::new(backend),
+        panel_command: Some((
+            "/bin/sh".into(),
+            vec!["-c".into(), format!("touch {}", marker.display())],
+        )),
+    };
+    let mut daemon = clip_daemon::daemon::Daemon::new(cfg).unwrap();
+
+    let opened = daemon.request(clip_daemon::ipc::Request {
+        v: 1,
+        id: 1,
+        op: clip_daemon::ipc::Op::Toggle,
+        item: None,
+    });
+    assert!(opened.ok, "{:?}", opened.error);
+    assert_eq!(opened.state.as_deref(), Some("open"));
+
+    // O painel é um processo separado: o daemon o inicia ao abrir.
+    for _ in 0..50 {
+        if marker.exists() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(marker.exists(), "toggle aberto precisa iniciar o painel");
+
+    let closed = daemon.request(clip_daemon::ipc::Request {
+        v: 1,
+        id: 2,
+        op: clip_daemon::ipc::Op::Toggle,
+        item: None,
+    });
+    assert_eq!(closed.state.as_deref(), Some("closed"));
+}
