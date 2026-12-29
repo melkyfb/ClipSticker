@@ -563,6 +563,26 @@ fn capture_dropped_by_privacy_is_explained_in_status() {
 }
 
 #[test]
+fn panel_command_accepts_arguments_from_the_environment() {
+    let parsed = clip_daemon::daemon::panel_command_from_env(Some(std::ffi::OsString::from(
+        "/usr/bin/touch /tmp/x y",
+    )));
+    assert_eq!(
+        parsed,
+        Some((
+            std::path::PathBuf::from("/usr/bin/touch"),
+            vec!["/tmp/x".to_string(), "y".to_string()]
+        ))
+    );
+    assert_eq!(
+        clip_daemon::daemon::panel_command_from_env(Some(std::ffi::OsString::from("  "))),
+        None,
+        "valor vazio não vira comando"
+    );
+    assert_eq!(clip_daemon::daemon::panel_command_from_env(None), None);
+}
+
+#[test]
 fn toggle_open_spawns_the_panel_and_toggle_close_does_not() {
     let dir = TempDir::new("panel-spawn");
     let marker = dir.path().join("painel-abriu");

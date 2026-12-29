@@ -1,5 +1,8 @@
 # ClipSticker
 
+[![CI](https://github.com/melkyfb/ClipSticker/actions/workflows/ci.yml/badge.svg)](https://github.com/melkyfb/ClipSticker/actions/workflows/ci.yml)
+[![Licença: GPL-3.0-or-later](https://img.shields.io/badge/licen%C3%A7a-GPL--3.0--or--later-blue.svg)](LICENSE)
+
 Gerenciador de área de transferência local para Linux (RFC 001 · versão 0.1.0).
 Guarda textos UTF-8 e imagens PNG copiados, abre um painel compacto com `Super+V` e
 permite voltar ao que estava fazendo com `Enter`. Trechos frequentes podem ficar fixados.
@@ -128,6 +131,7 @@ desconhecida ou valor inválido faz o daemon **iniciar pausado** e nomear a chav
 
 ## Documentação
 
+- [Changelog](CHANGELOG.md)
 - [Instalação](docs/INSTALL.md) · [Diagnóstico](docs/TROUBLESHOOTING.md)
 - [Plano de testes](docs/TEST-PLAN.md) · [Contribuição](docs/CONTRIBUTING.md) · [Segurança](docs/SECURITY.md)
 - [Design aprovado](docs/superpowers/specs/2026-12-28-clipsticker-design.md) · [Plano de implementação](docs/superpowers/plans/2026-12-28-clipsticker.md)
