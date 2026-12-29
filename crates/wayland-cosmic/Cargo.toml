@@ -10,5 +10,8 @@ description = "Integração Wayland/COSMIC do ClipSticker"
 [dependencies]
 clip-core.workspace = true
 clip-backends.workspace = true
-
+libc = "0.2"
+wayland-client = "0.31"
+wayland-backend = "0.3"
+wayland-scanner = "0.31"
 thiserror.workspace = true

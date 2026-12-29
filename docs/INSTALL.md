@@ -48,8 +48,13 @@ Compile o painel **antes** de subir o daemon: o `toggle` abre inicia o binário 
 `clipsticker-panel` quando ele existe (ou o definido em `CLIPSTICKER_PANEL`). Sem o
 binário, o toggle muda o estado do daemon e nada é exibido.
 
-> O daemon publicado roda com o adaptador **simulado**: ele atende CLI e IPC, mas não
-> captura nem publica conteúdo. Veja as limitações no README.
+> Em sessão Wayland com `wlr-data-control` (como o COSMIC), o daemon captura e publica
+> **texto** de forma viva (`status` mostra `leitura=true publicar=true`). Fora desse
+> caso ele cai no adaptador **simulado** (capacidades `false`) e não captura conteúdo.
+> Ativar um item copia seu texto para a seleção do sistema; cole com `Ctrl+V` (ou
+> `Ctrl+Shift+V` no terminal), pois a injeção automática de teclas ainda não está ligada.
+> Para usar o painel GTK4, compile `clipsticker-panel` com `--features gtk-panel` e
+> deixe-o no mesmo diretório do `clipsticker` (ou aponte `CLIPSTICKER_PANEL`).
 
 O socket fica em `$XDG_RUNTIME_DIR/clipsticker` (diretório `0700`, socket `0600`) e o
 histórico em `$XDG_DATA_HOME/clipsticker` (padrão `~/.local/share/clipsticker`).

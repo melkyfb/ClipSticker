@@ -39,6 +39,8 @@ pub struct Engine {
     backend: Arc<Mutex<Box<dyn BackendSet + Send>>>,
     paused: bool,
     generation: u64,
+    /// Mesmo valor de `generation` acessível à thread de captura sem bloquear o motor.
+    epoch: std::sync::Arc<std::sync::atomic::AtomicU64>,
     panel_open: bool,
     own_offers: HashSet<OfferId>,
     activation_pending: bool,
@@ -56,6 +58,7 @@ impl Engine {
             backend: Arc::new(Mutex::new(backend)),
             paused,
             generation: 1,
+            epoch: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(1)),
             panel_open: false,
             own_offers: HashSet::new(),
             activation_pending: false,
@@ -80,6 +83,11 @@ impl Engine {
 
     pub fn generation(&self) -> u64 {
         self.generation
+    }
+
+    /// Alça do contador de geração/época para a thread que lê o backend.
+    pub fn epoch_handle(&self) -> std::sync::Arc<std::sync::atomic::AtomicU64> {
+        self.epoch.clone()
     }
 
     pub fn is_paused(&self) -> bool {
@@ -129,6 +137,8 @@ impl Engine {
         }
         self.paused = paused;
         self.generation += 1;
+        self.epoch
+            .store(self.generation, std::sync::atomic::Ordering::SeqCst);
         self.verified_target = None;
         write_pause_marker(&self.repo, paused);
         EngineResponse::State {

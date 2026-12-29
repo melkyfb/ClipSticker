@@ -5,6 +5,25 @@
 //! `ext-data-control-v1`/`wlr-data-control` e do layer-shell acontece na
 //! superfície GTK4 (`gtk4-layer-shell`), que é quem materializa a janela.
 
+/// Ligações geradas do protocolo `wlr-data-control-unstable-v1` (wlroots).
+pub mod data_control {
+    use self::__interfaces::*;
+    // O código gerado referencia `super::wayland_client`, `super::wayland_backend`
+    // e as interfaces do protocolo base (`wl_seat`); estes aliases resolvem.
+    #[allow(unused_imports)]
+    use ::wayland_backend;
+    use ::wayland_client;
+    pub use ::wayland_client::protocol::wl_seat;
+    pub mod __interfaces {
+        // O gerador referencia as constantes de interface do protocolo base.
+        pub use ::wayland_client::protocol::__interfaces::*;
+        wayland_scanner::generate_interfaces!("protocol/wlr-data-control-unstable-v1.xml");
+    }
+    wayland_scanner::generate_client_code!("protocol/wlr-data-control-unstable-v1.xml");
+}
+
+pub mod live;
+
 use clip_backends::traits::{AnchorProvider, BackendSet, ClipboardProvider, PasteInjector};
 use clip_core::types::{
     Anchor, BackendError, Capabilities, ClipboardEvent, ClipboardPayload, Item, OfferId, Shortcut,

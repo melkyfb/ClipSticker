@@ -12,6 +12,8 @@ Motivos que sustentam a escolha:
   público domínio), `serde`, `serde_json`, `toml`, `sha2`, `clap`, `thiserror`,
   `libc`, `gtk4` e `gtk4-layer-shell` (LGPL-2.1 ou superior, compatível com
   distribuição GPL, ligados dinamicamente).
+- As ligações Wayland usam `wayland-client`, `wayland-backend` e `wayland-scanner`
+  (MIT), compatíveis com GPL-3.0.
 - A cópia reciprocamente obrigatória é desejável para um gerenciador de área de
   transferência: forks que adicionem telemetria, sincronização ou captura de
   conteúdo sensível devem compartilhar as melhorias.
@@ -29,7 +31,11 @@ Motivos que sustentam a escolha:
 
 - `docs/migration.sql` e `docs/config.example.toml` são cópias literais dos apêndices
   A e B do RFC 001 e seguem a mesma licença do projeto.
-- Nenhum vendored code de terceiros está no repositório.
+- `crates/wayland-cosmic/protocol/wlr-data-control-unstable-v1.xml` é cópia do XML
+  de protocolo do **wlroots**, licença **MIT/X11** (permissiva e compatível com
+  GPL-3.0). O texto de copyright original está preservado no bloco `<copyright>`
+  do próprio arquivo e a origem upstream está documentada no comentário do cabeçalho.
+  O código Rust correspondente é gerado em tempo de compilação por `wayland-scanner`.
 
 ## Mudança futura
 

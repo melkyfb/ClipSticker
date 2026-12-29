@@ -22,13 +22,31 @@ Nenhum caso usa conteúdo real: tudo é fictício e em diretórios temporários.
 | T11 | Negar protocolo, disco cheio, PNG inválido | `db.rs` (limites, PNG inválido) + `ipc` (linha acima de 4 KiB, versão, op desconhecida) |
 | T12 | Permissões e logs com texto marcador | `db.rs` (`0700`/`0600`); logs não gravam conteúdo por construção |
 
-## Testes de sessão real (pendentes)
+## Validação em sessão real executada (texto via `wlr-data-control`)
+
+Em sessão Pop!_OS/COSMIC Wayland (`WAYLAND_DISPLAY=wayland-1`, compositor anunciando
+`zwlr_data_control_manager_v1` e `ext_data_control_manager_v1`), com `XDG_DATA_HOME`/
+`XDG_RUNTIME_DIR` isolados em `/tmp` e `WAYLAND_DISPLAY` absoluto para o socket real:
+
+- Daemon subiu com backend vivo (`leitura=true publicar=true`, demais capacidades `false`).
+- Cópias externas publicadas por um segundo cliente Wayland (ofertas `text/plain`) foram
+  capturadas pelo daemon e listadas via IPC `list` em ordem de recência.
+- `pause` bloqueou nova cópia durante a pausa; `resume` não importou retroativamente a
+  seleção vigente e manteve a contagem em 2.
+- IPC `activate` publicou o item de volta na seleção do compositor: `wl-paste -n` leu
+  exatamente o texto esperado, e o eco próprio não gerou duplicata nem erro.
+- Uma cópia externa posterior ao eco foi capturada normalmente (`último erro: nenhum`).
+
+Roteiro manual de diagnóstico vivo: `cargo run -p wayland-cosmic --example live_probe`
+(observa e lê ofertas por 6 s) ou `-- publish "texto"` (publica e observa o eco).
+
+## Testes de sessão real (ainda pendentes)
 
 Exigem Pop!_OS com COSMIC e não rodam em CI:
 
-1. Subir o daemon em sessão gráfica real e confirmar captura de texto e PNG.
+1. Captura e publicação de **PNG** no backend vivo (publicação de imagem ainda não ligada).
 2. Abrir o painel com `Super+V`, navegar com ↑/↓, fixar com `Ctrl+P`, remover com
-   `Delete` e fechar com `Esc`.
+   `Delete` e fechar com `Esc` numa janela real visível (hoje o smoke só prova o spawn).
 3. Confirmar que nenhuma ativação acidental ocorre ao clicar nos botões da linha.
 4. Registrar versão do sistema, compositor, escala, monitores, protocolos
    autorizados e resultado por caso.
@@ -57,8 +75,8 @@ Protocolo previsto:
 
 | Ambiente | Sessão | Esperado |
 | --- | --- | --- |
-| Pop!_OS 24.04 / COSMIC | Wayland | Alvo prioritário: captura, painel e cópia manual |
-| GNOME 46+ | Wayland | Captura e painel; colagem automática só com destino verificado |
+| Pop!_OS 24.04 / COSMIC | Wayland | Alvo prioritário: captura/publicação de texto vivas via `wlr-data-control`; colagem manual (`Ctrl+V`) |
+| GNOME 46+ | Wayland | Sem `wlr-data-control`: cai no simulado nesta etapa (não captura) |
 | COSMIC / X11 | X11 | Capacidades por extensão (XFixes, XQueryPointer, XTest) |
 | Outros desktops Wayland | Wayland | Não certificado; capabilities podem ser ausentes |
 

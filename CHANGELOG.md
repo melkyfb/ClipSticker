@@ -4,6 +4,32 @@ Todas as mudanças relevantes deste projeto são documentadas aqui.
 O formato segue [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o
 projeto adere ao [versionamento semântico](https://semver.org/lang/pt-BR/).
 
+## [Não publicado]
+
+### Adicionado
+
+- **`wayland-cosmic` (`live`)**: backend Wayland vivo via `zwlr_data_control_manager_v1`
+  (`wlr-data-control-unstable-v1`, XML vendorado com licença MIT/X11 e origem):
+  captura de novas ofertas de texto lidas por pipe, publicação de texto com anúncio de
+  `text/plain` e `text/plain;charset=utf-8`, filtro de eco da seleção publicada por nós,
+  leitura com limite de 16 MiB e prazo máximo de 3 s e handshake síncrono. Validado
+  em sessão real COSMIC/Wayland contra cópias externas, `pause`/`resume` e `activate`
+  (verificado com `wl-paste`). Exemplo de diagnóstico:
+  `cargo run -p wayland-cosmic --example live_probe -- [publish texto]`.
+- **`clip-daemon`**: seleciona o backend vivo quando `WAYLAND_DISPLAY` existe e o
+  handshake `wlr-data-control`/`wl_seat` conclui; sem eles, mantém fallback honesto
+  para o adaptador simulado (capacidades `false`). O worker separa a geração da
+  oferta do backend da época de pausa/retomada do motor (`epoch`), de modo que
+  leituras em voo de antes da pausa são descartadas sem bloquear cópias posteriores.
+
+### Limitações conhecidas desta etapa
+
+- Publicação de imagem PNG ainda não está ligada no backend vivo (retorna
+  `MissingResource`); captura é priorizada para texto.
+- Injeção de teclas (`paste`) e âncora por caret continuam desligadas
+  (`colar=false`, `âncora=false`); ativação publica o texto na área de transferência.
+- No GNOME (sem `wlr-data-control`) o daemon cai no adaptador simulado.
+
 ## [0.1.0] — 2026-12-28
 
 Primeiro marco a partir do RFC 001. Entrega o núcleo, o daemon, o CLI/IPC, o painel e
@@ -67,4 +93,5 @@ os contratos de plataforma, com as limitações declaradas abaixo.
 
 GPL-3.0-or-later.
 
+[Unreleased]: https://github.com/melkyfb/ClipSticker/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/melkyfb/ClipSticker/releases/tag/v0.1.0
