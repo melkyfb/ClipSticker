@@ -17,12 +17,23 @@ MVP funcional do núcleo, daemon, CLI/IPC e painel, com limitações declaradas:
 - **Colagem automática condicionada.** O modo padrão (`paste.mode = "copy"`) apenas copia.
   O modo `auto` exige capacidade de injeção autorizada **e** destino verificado vigente;
   sem isso nenhuma tecla é enviada.
-- **O binário não captura nada.** O daemon publicado roda com o adaptador
-  **simulado**: `clipsticker daemon` sobe, atende IPC e CLI, mas não lê nem publica
-  conteúdo. A ligação viva com `ext-data-control`/XTest exige uma sessão real com
-  compositor; `wayland-cosmic` e `x11` classificam capacidades (anunciado sem
-  autorização ≠ capacidade) e recusam operações sem capacidade. Trate o binário como
-  esqueleto de daemon, não como gerenciador funcional.
+- **Captura e publicação de texto vivas em Wayland com `wlr-data-control`.** Quando
+  `WAYLAND_DISPLAY` aponta para um compositor que anuncia
+  `zwlr_data_control_manager_v1` e `wl_seat` (caso do COSMIC), o daemon usa o
+  backend vivo (`wayland_cosmic::live`): captura novas cópias de texto, filtra o eco
+  das próprias ativações e publica o item escolhido de volta na seleção do sistema
+  (cole com `Ctrl+V` ou `Ctrl+Shift+V`). Sem sessão Wayland ou sem esse protocolo,
+  cai no adaptador **simulado** (capacidades `false` no `status`, aviso no arranque)
+  e não captura nada.
+- **Limitações do backend vivo.** Publicação de imagem PNG ainda não está ligada
+  (ativar imagem devolve `MissingResource`); leitura de PNG ainda não é anunciada
+  como prioridade. Só o clipboard padrão é observado (não a seleção primária do
+  botão do meio). A origem do aplicativo não é informada pelo `wlr-data-control`:
+  se `privacy.unknown_source` restringir origem desconhecida, as cópias podem ser
+  descartadas por política e aparecem no `status`. A colagem automática por injeção
+  de teclas (`paste`) continua **desligada** (`colar=false` no `status`): em `auto`
+  sem injeção, o ClipSticker apenas publica na área de transferência. No GNOME
+  (sem `wlr-data-control`) cai no simulado.
 - **O painel é iniciado pelo daemon, mas sem atalho próprio.** `toggle` abre inicia o
   binário irmão `clipsticker-panel` (ou `CLIPSTICKER_PANEL`), que pede os resumos por
   `list` e ativa por `activate`/`pin`/`delete`. O atalho `Super+V` é do desktop.
@@ -45,7 +56,7 @@ MVP funcional do núcleo, daemon, CLI/IPC e painel, com limitações declaradas:
 | `crates/clip-daemon` | Instância única, CLI, protocolo IPC, eventos, fila serializada, pausa e colagem |
 | `crates/clip-ui` | Lógica do painel (testável sem GTK) e superfície GTK4/layer-shell sob a feature `gtk-panel` |
 | `crates/clip-backends` | Contratos `ClipboardProvider`/`AnchorProvider`/`PasteInjector` e adaptador simulado |
-| `crates/wayland-cosmic` | Classificação de capacidades Wayland/COSMIC (data-control, layer-shell) |
+| `crates/wayland-cosmic` | Backend vivo `wlr-data-control` (`live`) e classificação pura de capacidades |
 | `crates/x11` | Classificação de capacidades X11 (XFixes, XQueryPointer, XTest) |
 
 Toda mutação passa pela fila serializada do daemon. O painel nunca recebe conteúdo
@@ -123,9 +134,10 @@ desconhecida ou valor inválido faz o daemon **iniciar pausado** e nomear a chav
 - Diretório de dados `0700`, arquivos `0600`; PNGs em `images/<sha256>.png`.
 - Sem logs de conteúdo, hash ou título de janela; sem telemetria.
 - `privacy.ignored_app_ids` bloqueia origens conhecidas; com filtros ativos, origem
-  desconhecida segue `unknown_source` (`skip`, `skip_if_filtered`, `allow`). Como o
-  adaptador simulado não reporta origem, todo descarte por política aparece no
-  `status` como `FilteredSource` ou `FilteredUnknownSource` — nunca em silêncio.
+  desconhecida segue `unknown_source` (`skip`, `skip_if_filtered`, `allow`). Nem o
+  `wlr-data-control` nem o adaptador simulado reportam o aplicativo de origem, então
+  o descarte por política aparece no `status` como `FilteredSource` ou
+  `FilteredUnknownSource` — nunca em silêncio.
 - Pausa persistente entre reinícios (marcador `paused` no diretório de dados, `0600`);
   retomar não captura a seleção já presente.
 

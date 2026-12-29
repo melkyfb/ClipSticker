@@ -82,19 +82,30 @@ impl Daemon {
         let (cmd_tx, commands) = mpsc::channel();
         let handle = engine.backend_handle();
         handle.lock().unwrap().watch(events_tx)?;
+        let epoch = engine.epoch_handle();
 
         let worker = thread::spawn(move || {
             while let Ok(event) = events_rx.recv() {
                 match event {
-                    ClipboardEvent::Offer { generation, .. } => {
-                        match handle.lock().unwrap().read_current(generation) {
+                    ClipboardEvent::Offer {
+                        generation: backend_generation,
+                        ..
+                    } => {
+                        // A geração do backend identifica a oferta a ler; a do
+                        // daemon marca a época (pausa/retomada) em que a captura
+                        // começou — leituras em voo de antes da pausa são descartadas.
+                        let current_epoch = epoch.load(std::sync::atomic::Ordering::SeqCst);
+                        match handle.lock().unwrap().read_current(backend_generation) {
                             Ok((offer, payload)) => {
                                 let _ = cmd_tx.send(DaemonMessage::Capture {
                                     offer,
                                     payload,
-                                    generation,
+                                    generation: current_epoch,
                                 });
                             }
+                            // A oferta foi substituída por uma seleção mais nova
+                            // antes da leitura: a próxima geração cobre o conteúdo.
+                            Err(BackendError::InvalidOffer | BackendError::MissingResource) => {}
                             Err(err) => {
                                 let _ =
                                     cmd_tx.send(DaemonMessage::BackendError(format!("{err:?}")));
@@ -308,23 +319,52 @@ pub fn run_default_daemon() -> Result<(), DaemonError> {
         Err(err) => (default_config(), Some(err.to_string())),
     };
 
-    // Até a integração do adaptador Wayland/COSMIC, nenhuma capacidade é
-    // reivindicada: o daemon não captura, não publica e não auto-cola.
-    let (backend, ctrl) = clip_backends::mock::MockBackend::new();
-    ctrl.reconnect(Capabilities::default());
+    // Com sessão Wayland e data-control disponível, usa o adaptador vivo; sem
+    // eles, cai no simulado e declara que não captura.
+    let (backend, note) = match live_backend() {
+        Some((backend, capabilities)) => (
+            backend,
+            format!(
+                "backend Wayland vivo (leitura={} publicação={})",
+                capabilities.background_read, capabilities.publish
+            ),
+        ),
+        None => {
+            let (backend, ctrl) = clip_backends::mock::MockBackend::new();
+            ctrl.reconnect(Capabilities::default());
+            (
+                Box::new(backend) as Box<dyn BackendSet + Send>,
+                "backend simulado — o daemon não captura nem publica conteúdo".to_string(),
+            )
+        }
+    };
 
-    eprintln!(
-        "clipsticker {VERSION}: daemon iniciado com backend simulado — \
-         nesta build o daemon não captura nem publica conteúdo"
-    );
+    eprintln!("clipsticker {VERSION}: daemon iniciado com {note}");
     run_daemon(DaemonConfig {
         data_dir,
         socket_path: ipc::socket_path(),
         config,
         initial_config_error,
-        backend: Box::new(backend),
+        backend,
         panel_command: default_panel_command(),
     })
+}
+
+/// Backend vivo quando existe sessão Wayland com `wlr-data-control`.
+///
+/// Sem sessão ou sem a capacidade de leitura, o daemon cai no adaptador
+/// simulado e declara isso no arranque.
+fn live_backend() -> Option<(Box<dyn BackendSet + Send>, Capabilities)> {
+    std::env::var_os("WAYLAND_DISPLAY")?;
+    let connection = wayland_cosmic::live::LiveConnection::connect().ok()?;
+    let capabilities = connection.capabilities();
+    if !capabilities.background_read {
+        return None;
+    }
+    Some((
+        Box::new(connection) as Box<dyn BackendSet + Send>,
+        capabilities,
+    ))
 }
 
 /// Comando do painel: `CLIPSTICKER_PANEL` (programa e argumentos) ou o binário
@@ -349,4 +389,84 @@ pub fn panel_command_from_env(value: Option<std::ffi::OsString>) -> Option<(Path
         return None;
     }
     Some((PathBuf::from(program), parts.split_off(1)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clip_backends::mock::MockBackend;
+    use clip_core::config::Config;
+
+    fn temp_dir(label: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "clipsticker-daemon-{label}-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn worker_usa_geracao_do_backend_na_leitura_e_epoca_do_motor_na_captura() {
+        let dir = temp_dir("epoch-capture");
+        let (backend, ctrl) = MockBackend::new();
+        let daemon_dir = dir.join("data");
+        std::fs::create_dir_all(&daemon_dir).unwrap();
+        let mut daemon = Daemon::new(DaemonConfig {
+            data_dir: daemon_dir,
+            socket_path: dir.join("runtime").join("clipsticker"),
+            config: Config::default(),
+            initial_config_error: None,
+            backend: Box::new(backend),
+            panel_command: None,
+        })
+        .unwrap();
+
+        // A geração interna do backend (77) não coincide com a época do motor (1).
+        // Se o worker passasse a geração do backend ao ler, não encontraria a oferta.
+        let offer = ctrl.emit_offer_with_payload(
+            ClipboardPayload::Text("capturado-pelo-worker".to_string()),
+            77,
+        );
+        let msg = daemon
+            .commands
+            .recv_timeout(Duration::from_secs(2))
+            .expect("worker deve entregar captura");
+        let DaemonMessage::Capture {
+            offer: got_offer,
+            generation,
+            payload,
+        } = msg
+        else {
+            panic!("esperava mensagem de captura");
+        };
+        assert_eq!(got_offer, offer);
+        assert_eq!(generation, daemon.engine.generation());
+        handle_message(
+            &mut daemon.engine,
+            DaemonMessage::Capture {
+                offer: got_offer,
+                generation,
+                payload,
+            },
+        );
+        assert_eq!(daemon.engine.summaries().len(), 1);
+
+        // Após pausar/retomar, capturas que saíram na época antiga são descartadas.
+        daemon.engine.set_paused(true);
+        daemon.engine.set_paused(false);
+        handle_message(
+            &mut daemon.engine,
+            DaemonMessage::Capture {
+                offer,
+                payload: ClipboardPayload::Text("velho-em-voo".to_string()),
+                generation,
+            },
+        );
+        assert_eq!(daemon.engine.summaries().len(), 1);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

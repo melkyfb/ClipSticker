@@ -44,10 +44,18 @@ privacidade é ignorada silenciosamente.
 
 ## Limitações conhecidas desta versão
 
-- **O daemon publicado não captura.** Ele roda com o adaptador simulado: atende CLI e
-  IPC, mas não lê nem publica conteúdo. Se o painel abrir vazio, essa é a causa.
-- O adaptador Wayland/COSMIC classifica capacidades, mas a leitura e a publicação
-  vivas dependem de uma sessão com compositor.
+- **Se `status` mostra `leitura=false publicar=false`, o daemon caiu no simulado.**
+  Isso acontece fora de Wayland, em compositores sem `zwlr_data_control_manager_v1`
+  (como GNOME) ou quando o daemon foi iniciado com `XDG_RUNTIME_DIR`/`WAYLAND_DISPLAY`
+  que não apontam para o socket real do compositor (o socket Wayland fica em
+  `$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY`). Nesse modo ele atende CLI e IPC, mas não lê
+  nem publica conteúdo; o arranque registra `backend simulado` no stderr.
+- **Imagem publicada via painel falha com `MissingResource` nesta etapa.** A
+  publicação viva de texto funciona em `wlr-data-control`, mas a publicação de PNG
+  ainda não está ligada.
+- O painel é binário separado: se `clipsticker-panel` não foi compilado com
+  `--features gtk-panel` e copiado junto ao `clipsticker`, `toggle` muda o estado
+  no daemon mas nenhuma janela aparece (defina `CLIPSTICKER_PANEL` se necessário).
 - O posicionamento por âncora (caret/ponteiro) não está ligado à superfície: o painel
   usa ancoragem fixa do layer-shell.
 - Não há medição de abertura: a meta de `p95 < 50 ms` está em
